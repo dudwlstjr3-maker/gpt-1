@@ -4375,6 +4375,11 @@ async function main() {
     check('지수 분석 보기는 심리 상세와 같은 내용을 홈 안에서 펼침',
       /<FngFactors detail=\{detail\} market="us" \/>/.test(desk) && /<FngFactors detail=\{detail\} market=\{market\} \/>/.test(await readFngDetailSrc()) &&
       /viewFng\(true\)/.test(vi) && /\(factorsOnly \? '' : \(/.test(tplD) && /Date\.parse\(detail\.computedAt\)/.test(factors));
+    // 스냅샷이 새 점수를 가져오면 1년 흐름 · 지수 분석도 다시 받는다 (Codex 리뷰 #28)
+    const hook = await rd('src/components/market/useFngDetail.ts');
+    check('점수를 다시 낸 시각이 바뀌면 1년 흐름 · 지수 분석도 다시 받음',
+      /useFngDetail\('us', f\?\.computedAt \?\? null\)/.test(desk) && /\[hydrated, load, refreshKey\]/.test(hook) &&
+      /detail\.computedAt === refreshKey\) return;[\s\S]{0,80}setTimeout\(\(\) => void load\(\), 60_000\)/.test(hook));
     // 탭 — 지수 · 심리 상세는 홈에 합침
     check('하단 탭에 지수 · 심리 상세가 없음 (앱 · 미리보기)', !/href: '\/indices'/.test(nav) && !/\{ id: 'indices', label:/.test(tplD) && !/\{ id: 'fng', label:/.test(tplD) &&
       /const TAB_VIEWS = \['home', 'ref', 'basics', 'calendar', 'plaza'\];/.test(tplD));
@@ -4523,8 +4528,14 @@ async function main() {
         /<rect [^>]*class="ta-strip"\/>/.test(out.html) && !/RSI 14 ·|OBV 오실레이터|class="ta-ptitle">종목 쫄탐/.test(out.html) &&
         out.html.includes(`신호 · 쫄탐 ${Math.round(sTo)} · RSI ${m.rsi[m.n - 1].toFixed(1)} · OBV `) &&
         out.layout.SG && !out.layout.RS && strips.length > 0 &&
-        /신호 줄 — 옅게: 종목 쫄탐 20 이하 · 80 이상 또는 RSI 30 이하 · 80 이상 하나, 진하게: 둘 다 · ▲▼ 다이버전스/.test(out.html),
+        /신호 줄 — 아래 칸 ▲ 상승 쪽\(종목 쫄탐 20 이하 · RSI 30 이하\), 위 칸 ▼ 하락 쪽\(80 이상 · 80 이상\)\. 옅게: 하나, 진하게: 둘 다 · 가운데 ▲▼ 다이버전스/.test(out.html),
         `칠한 구간 ${strips.length}`);
+      // 방향은 색만으로 말하지 않는다(AGENTS.md 4절, Codex 리뷰 #28) — 상승 쪽 칠은 아래 칸, 하락 쪽은 위 칸
+      const sgTop = out.layout.SG.top, sgHalf = out.layout.SG.h / 2;
+      const runs = [...out.html.matchAll(/<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" class="ta-strip-on(?: both)?" data-side="(up|down)"/g)];
+      check('신호 줄의 상승 · 하락 구간은 자리로도 구분 — 상승 쪽 아래 칸 · 하락 쪽 위 칸',
+        runs.length === strips.length && runs.every(([, y, h, side]) => Number(h) === sgHalf && Number(y) === (side === 'up' ? sgTop + sgHalf : sgTop)),
+        `${runs.length}/${strips.length}`);
       const qn = tc.taQuoteHtml(m, m.n - 3, (v) => v.toFixed(2), () => '1.1');
       check('누른 봉의 숫자 줄에 종목 쫄탐 · RSI · OBV (GPT 시안)',
         qn.startsWith(`<time>1.1 · 종목 쫄탐 ${Math.round(m.score.v[m.n - 3])} · RSI ${m.rsi[m.n - 3].toFixed(1)} · OBV `));

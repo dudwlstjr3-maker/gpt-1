@@ -108,7 +108,8 @@ export function MarketDesk() {
   const f = (section?.data ?? []).find((x) => x.market === 'us') ?? null;
   const valid = f !== null && typeof f.score === 'number' && Number.isFinite(f.score);
   const score = valid ? Math.round(f.score as number) : null;
-  const { detail, error } = useFngDetail('us');
+  // 점수를 다시 낸 시각이 바뀌면 1년 흐름 · 지수 분석도 다시 받는다 — 머리 숫자와 같은 관측을 말하게
+  const { detail, error } = useFngDetail('us', f?.computedAt ?? null);
   const [open, setOpen] = useState(false);
 
   const hist = useMemo(() => {

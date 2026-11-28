@@ -597,6 +597,15 @@ test('실제 모델 — 시장 쫄탐을 주면 종목 쫄탐 칸 · 재료 줄�
   assert.match(out.html, /class="ta-ptitle">신호 · 쫄탐 \d+ · RSI [\d.]+ · OBV [＋－0—]</, '신호 줄 제목에 숫자');
   assert.ok(!/RSI 14 ·|OBV 오실레이터/.test(out.html), 'RSI · OBV 칸은 없음');
   assert.match(out.html, /<rect [^>]*class="ta-strip"\/>/);
+  // 신호 줄의 방향은 색만이 아니라 자리로도 — 상승 쪽 아래 칸, 하락 쪽 위 칸 (AGENTS.md 4절, Codex 리뷰 #28)
+  const { SG } = out.layout;
+  const runs = [...out.html.matchAll(/y="([\d.]+)" width="[\d.]+" height="([\d.]+)" class="ta-strip-on(?: both)?" data-side="(up|down)"/g)];
+  assert.ok(runs.length > 0, '칠한 구간이 있음');
+  for (const [, y, h, side] of runs) {
+    assert.equal(Number(h), SG.h / 2);
+    assert.equal(Number(y), side === 'up' ? SG.top + SG.h / 2 : SG.top, `${side} 구간 자리`);
+  }
+  assert.match(out.html, /신호 줄 — 아래 칸 ▲ 상승 쪽.*위 칸 ▼ 하락 쪽/);
   assert.equal(TA_DEFAULT_PROFILE, 'defensive');
 });
 

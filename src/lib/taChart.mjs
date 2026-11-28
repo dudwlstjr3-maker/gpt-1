@@ -205,7 +205,10 @@ export function taChartHtml(m, opt) {
       const isUp = runKey.startsWith('up');
       const x0 = Math.max(L, x(runStart) - step / 2);
       const x1 = Math.min(L + plotW, x(end) + step / 2);
-      parts.push(`<rect x="${r1(x0)}" y="${SG.top}" width="${r1(Math.max(1, x1 - x0))}" height="${SG.h}" class="ta-strip-on${runKey.endsWith('2') ? ' both' : ''}" style="fill:${isUp ? up : down}"/>`);
+      // 방향은 색만으로 말하지 않는다(AGENTS.md 4절, Codex 리뷰) — 상승 쪽은 아래 칸, 하락 쪽은 위 칸.
+      // 봉 아래 ▲ · 위 ▼ 와 같은 자리 규칙이다.
+      const half = SG.h / 2;
+      parts.push(`<rect x="${r1(x0)}" y="${r1(isUp ? SG.top + half : SG.top)}" width="${r1(Math.max(1, x1 - x0))}" height="${r1(half)}" class="ta-strip-on${runKey.endsWith('2') ? ' both' : ''}" data-side="${isUp ? 'up' : 'down'}" style="fill:${isUp ? up : down}"/>`);
     };
     for (let i = from; i <= to; i += 1) {
       const k = level(i);
@@ -234,7 +237,7 @@ export function taChartHtml(m, opt) {
   // 누른 자리 — 세로선 · 숫자 상자 · 축 꼬리표가 여기 들어간다(taCrossSvg). 처음에는 비어 있다
   parts.push('<g class="ta-crossg"></g>');
 
-  const label = `${opt.title ?? '종목 차트'} — 봉 ${count}개. 기법 조건 상승 쪽 ${counts.up}번 · 하락 쪽 ${counts.down}번. 가격 아래 신호 줄은 종목 쫄탐 · RSI 가 기준에 닿은 구간을 칠함. RSI 다이버전스 ${divCount}번${marked ? ', 가장 최근 기법 조건 자리 표시' : ''}. 같은 내용을 '지금 상태' 에서 글로 볼 수 있습니다.`;
+  const label = `${opt.title ?? '종목 차트'} — 봉 ${count}개. 기법 조건 상승 쪽 ${counts.up}번 · 하락 쪽 ${counts.down}번. 가격 아래 신호 줄은 종목 쫄탐 · RSI 가 기준에 닿은 구간을 칠함 — 상승 쪽은 아래 칸, 하락 쪽은 위 칸. RSI 다이버전스 ${divCount}번${marked ? ', 가장 최근 기법 조건 자리 표시' : ''}. 같은 내용을 차트 위 '지금' 줄에서 글로 볼 수 있습니다.`;
   const svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}" class="ta-svg">${parts.join('')}</svg>`;
 
   const legend = [
@@ -247,7 +250,7 @@ export function taChartHtml(m, opt) {
     ...(marked ? [['ta-k-mark', '세로 점선 = 최근 기법 조건']] : []),
   ].map(([k, t]) => `<li class="${k}"><i aria-hidden="true"></i>${esc(t)}</li>`).join('');
   const countLine = `<p class="ta-count">보이는 구간${opt.profileText ? ` · ${esc(opt.profileText)}` : ''} · 상승 쪽 조건 ${counts.up}번 · 하락 쪽 조건 ${counts.down}번</p>` +
-    `<p class="ta-count ta-strip-key">신호 줄 — 옅게: 종목 쫄탐 ${sLo} 이하 · ${sHi} 이상 또는 RSI ${rLo} 이하 · ${rHi} 이상 하나, 진하게: 둘 다 · ▲▼ 다이버전스</p>`;
+    `<p class="ta-count ta-strip-key">신호 줄 — 아래 칸 ▲ 상승 쪽(종목 쫄탐 ${sLo} 이하 · RSI ${rLo} 이하), 위 칸 ▼ 하락 쪽(${sHi} 이상 · ${rHi} 이상). 옅게: 하나, 진하게: 둘 다 · 가운데 ▲▼ 다이버전스</p>`;
 
   return {
     html: `<ul class="ta-legend">${legend}</ul>${svg}${countLine}`,

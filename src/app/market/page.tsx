@@ -12,5 +12,5 @@
 import { redirect } from 'next/navigation';
 
 export default function MarketHubPage() {
-  redirect('/indices');
+  redirect('/');
 }

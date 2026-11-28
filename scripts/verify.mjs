@@ -26,6 +26,18 @@ async function listFiles(dir, re) {
 
 const BASE = process.env.VERIFY_BASE_URL ?? 'http://localhost:3000';
 
+/**
+ * 심리 상세의 원본 — 2026-11-28 요약 아래(기여도 · 추이 · 사이클 · 구성요소 · 산출 방법 · 출처)를
+ * src/components/market/FngFactors.tsx 로 떼어 냈다(홈 '지수 분석 보기' 가 같이 쓴다). 둘을 이어 한 화면으로 본다.
+ */
+async function readFngDetailSrc() {
+  const [page, factors] = await Promise.all([
+    readFile('src/app/fng/[market]/page.tsx', 'utf8'),
+    readFile('src/components/market/FngFactors.tsx', 'utf8'),
+  ]);
+  return `${page}\n${factors}`;
+}
+
 let pass = 0;
 let fail = 0;
 
@@ -669,9 +681,9 @@ async function main() {
   {
     const res = await fetch(`${BASE}/`);
     const html = await res.text();
-    // 홈 아래쪽이 탭으로 나뉜 뒤로 이 칸은 '경제 이야기' 탭을 눌러야 그려진다.
-    // 서버 응답만 보는 이 스크립트에서는 탭이 있는지까지만 확인한다.
-    check('홈에 경제 이야기 탭이 있음', html.includes('>경제<'), `status=${res.status}`);
+    // 2026-11-28 홈을 GPT 시안(#24)의 '시장 지수' 판으로 바꾸면서 홈 아래 탭(경제 이야기 등)은 뺐다.
+    // 고르는 규칙(하루 한 가지)은 남겨 두어 아래에서 그대로 확인한다.
+    check('홈은 시장 지수 판 — 경제 이야기 탭은 GPT 시안처럼 뺐다', res.status === 200 && html.includes('class="market-desk"') && !html.includes('>경제<'), `status=${res.status}`);
 
     // 날짜로 정해지므로 지표 수만큼의 날이면 전부 한 번씩 돌아야 한다
     const ids = (snap.sections?.basics?.data ?? []).map((b) => b.id);
@@ -702,7 +714,8 @@ async function main() {
   {
     // 시장 허브와 위험 신호등 화면은 홈·지표 화면과 내용이 겹쳐 없앴다.
     // 바깥 링크가 깨지지 않도록 자리는 남기고 넘겨 준다.
-    for (const [from, to] of [['/market', '/indices'], ['/risk', '/indicators']]) {
+    // '지수' 탭은 2026-11-28 홈으로 합쳤다(GPT 시안) — 옛 주소는 홈으로
+    for (const [from, to] of [['/market', '/'], ['/indices', '/'], ['/risk', '/indicators']]) {
       const res = await fetch(`${BASE}${from}`, { redirect: 'manual' });
       const loc = res.headers.get('location') ?? '';
       check(`${from} → ${to} 로 넘김`, res.status >= 300 && res.status < 400 && loc.endsWith(to),
@@ -771,16 +784,14 @@ async function main() {
     check('일정이 여러 시장에 걸쳐 있음', markets.size >= 2, [...markets].join(', '));
 
     const home = await (await fetch(`${BASE}/`)).text();
-    check('홈 아래쪽이 탭으로 나뉨', home.includes('더 살펴보기'));
-    // 지수는 탭으로 떼어 놨다. 홈에는 그리로 가는 길만 남는다.
-    check('홈에서 지수 탭으로 가는 길이 있음', home.includes('/indices'));
     /*
-     * 탭 이름이 전부 두 글자다. 칸이 다섯이 되면서 320px 에서 한 칸이 58px 이 됐고,
-     * 12px 글자로 네 글자를 넣으면 '예측시 / 장' 처럼 두 줄로 쪼개진다.
+     * 2026-11-28 홈 = GPT 시안(#24)의 '시장 지수' 판. 미국 쫄탐지수 한 장 · 1년 흐름 · 시장별 시세.
+     * 예전 홈 아래 탭(일정 · 자금 · 예측 · 경제 · 기준)과 '지수' 탭으로 가는 길은 없다 — 지수 목록이 홈에 있다.
      */
-    for (const t of ['일정', '자금', '예측', '경제', '기준']) {
-      check(`홈 탭에 ${t} 있음`, home.includes(`>${t}<`));
-    }
+    check('홈은 시장 지수 판', home.includes('class="market-desk"') && home.includes('>시장 지수</h1>'));
+    for (const t of ['미국 쫄탐지수', '쫄탐지수 흐름', '시장별 시세', '지수 분석 보기']) check(`홈에 ${t} 있음`, home.includes(t));
+    check('예전 홈 아래 탭은 뺐다', !['일정', '자금', '예측', '경제', '기준'].some((t) => home.includes(`>${t}<`)) && !home.includes('더 살펴보기'));
+    check('홈에서 옛 지수 탭으로 가는 길은 없음', !home.includes('href="/indices"'));
     // 탭이 생겼으니 한 번에 하나만 그려진다 — 나머지는 문서에 없어야 한다
     check('고르지 않은 탭 내용은 그리지 않음', !home.includes('예측시장에서 화제인 질문'));
     /*
@@ -792,14 +803,15 @@ async function main() {
     check('더보기에서 내 기준으로 갈 수 있음', more.includes('/criteria') && more.includes('>내 기준<'));
   }
 
-  /* ---------------- 8-4. 지수 탭 ---------------- */
-  console.log('\n[8-4] 지수 탭');
+  /* ---------------- 8-4. 시장별 시세 (옛 지수 탭 — 2026-11-28 홈에 합침) ---------------- */
+  console.log('\n[8-4] 시장별 시세 (홈)');
   {
+    // 옛 /indices 는 홈으로 넘기므로 따라가면 홈이다
     const idx = await (await fetch(`${BASE}/indices`)).text();
 
-    // 하단 탭 · 사이드바에 자리를 잡았는가. '지수' 와 '지표' 는 한 글자 차이라
-    // 이름을 '경제지표' 로 늘려 두었다 — 그대로인지도 같이 본다.
-    check('주요 메뉴에 지수 탭이 있음', idx.includes('href="/indices"'));
+    // '지수' 탭은 홈에 합쳐 메뉴에서 뺐다. '지수' 와 '지표' 는 한 글자 차이라
+    // 지표 쪽 이름을 '경제지표' 로 늘려 둔 것은 그대로다.
+    check('주요 메뉴에 옛 지수 탭이 없음 — 홈에 합침', !idx.includes('href="/indices"') && idx.includes('class="market-desk"'));
     check('지표 탭 이름이 경제지표로 구분됨', idx.includes('>경제지표<'));
     check('지수와 지표 이름이 서로 다름', !idx.match(/>지표</));
 
@@ -808,10 +820,10 @@ async function main() {
     check('지수 화면에 보기 전환이 없음', !idx.includes('aria-label="지수 보기"'));
     check('지수 화면에 생활 경제 지수 본문이 없음', !idx.includes('투자심리 점수의 구성요소가 아닙니다'));
 
-    // 일곱 칸이 320px 에 들어가야 한다. 가장 긴 이름이 네 글자를 넘으면 넘친다.
+    // 칸이 320px 에 들어가야 한다. 가장 긴 이름이 네 글자를 넘으면 넘친다. (지수 탭을 빼 여덟 칸)
     const labels = [...idx.matchAll(/href="(\/[a-z]*)"[^>]*aria-current[^>]*>|href="(\/[a-z]*)"/g)];
-    check('하단 탭이 일곱 칸', (idx.match(/href="\/(|indices|basics|indicators|calendar|watchlist|more)"/g) ?? []).length >= 7,
-      `${labels.length}개 링크`);
+    check('하단 탭이 여덟 칸 — 홈 · 차트 · 생활 · 경제지표 · 캘린더 · 광장 · 관심 · 더보기',
+      new Set((idx.match(/href="\/(|chart|basics|indicators|calendar|plaza|watchlist|more)"/g) ?? [])).size === 8, `${labels.length}개 링크`);
     for (const [href, label, max] of [['/basics', '생활', 2], ['/watchlist', '관심', 2], ['/indicators', '경제지표', 4]]) {
       check(`탭 이름 ${label} 이 ${max}자 이하`, label.length <= max);
       check(`탭 ${label} 이 ${href} 를 가리킴`, idx.includes(`href="${href}"`));
@@ -819,9 +831,11 @@ async function main() {
 
     // 두 시장이 모두 한 화면에 있어야 한다 (고르게 하지 않는다). 크립토는 뺐다 (2026-11-26).
     for (const label of ['미국', '한국']) {
-      check(`지수 화면에 ${label} 묶음이 있음`, idx.includes(`>${label}</span>`));
+      check(`시장별 시세에 ${label} 묶음이 있음`, idx.includes(`>${label}</h2>`));
     }
-    check('지수 화면에 크립토 묶음이 없음', !idx.includes('>크립토</span>'));
+    check('시장별 시세에 크립토 묶음이 없음', !idx.includes('>크립토</h2>'));
+    // 전체 · 국내 · 미국 고르기와 등락률 줄 세우기 (GPT 시안)
+    check('시장 고르기 · 줄 세우기가 있음', ['data-board-market="all"', 'data-board-market="kr"', 'data-board-market="us"', 'data-board-sort'].every((k) => idx.includes(k)));
 
     // 목록은 카탈로그가 정하고 값만 받아 온다. 그래서 이름·기호는 값이 오기 전에도
     // 서 있어야 하고(서버가 그린 HTML 에 있어야 하고), 값은 스냅샷에 있어야 한다.
@@ -830,12 +844,12 @@ async function main() {
     // 한국에서 실제로 쓰는 말이 있는 지수는 한글 이름으로 세운다.
     // 원문 기호(SPX·KOSPI 등)는 이름 아래에 그대로 남아 검색이 막히지 않는다.
     for (const [id, name] of [['spx', 'S&amp;P 500'], ['kospi', '코스피']]) {
-      check(`지수 화면에 ${id} 줄이 있음`, idx.includes(`>${name}</p>`));
+      check(`시장별 시세에 ${id} 줄이 있음`, idx.includes(`>${name}</strong>`));
       check(`${id} 값이 스냅샷에 있음`, all.some((x) => x.id === id && x.price !== null));
     }
     // 지수만 모은 화면이다 — 개별 종목이 섞여 들어오면 안 된다
     for (const [id, name] of [['samsung', '삼성전자'], ['nvda', '엔비디아']]) {
-      check(`지수 화면에 개별 종목 ${id} 은 없음`, !idx.includes(`>${name}</p>`) && !idx.includes(`/asset/${id}"`));
+      check(`시장별 시세에 개별 종목 ${id} 은 없음`, !idx.includes(`>${name}</strong>`) && !idx.includes(`/asset/${id}"`));
     }
 
     // 기준점 — "3,714" 는 언제를 100 으로 놓았는지 알아야 읽힌다
@@ -1387,7 +1401,8 @@ async function main() {
     // 주석에는 "history.length 로 짐작하지 않는다" 는 설명이 있다. 걷어내고 본다.
     const stripB = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     check('history.length 로 짐작하지 않음', !/history\.length/.test(stripB(backBar)));
-    for (const page of ['regime', 'criteria', 'indices', 'basics', 'indicators', 'calendar']) {
+    // indices 는 2026-11-28 홈으로 넘기는 자리만 남았다(GPT 시안) — 넘기기는 [8-1] 에서 본다
+    for (const page of ['regime', 'criteria', 'basics', 'indicators', 'calendar']) {
       const src = await readFile(`src/app/${page}/page.tsx`, 'utf8');
       check(`/${page} 에 돌아갈 길이 있음`, src.includes('<BackBar'));
     }
@@ -1680,7 +1695,7 @@ async function main() {
     const bar = await readFile('src/components/market/StatusBar.tsx', 'utf8');
     const trend2 = await readFile('src/components/charts/BasicTrend.tsx', 'utf8');
     const price2 = await readFile('src/components/market/PriceCard.tsx', 'utf8');
-    const fngPage = await readFile('src/app/fng/[market]/page.tsx', 'utf8');
+    const fngPage = await readFngDetailSrc();
     const tpl8 = await readFile('tools/preview/template.html', 'utf8');
     const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
 
@@ -1732,7 +1747,7 @@ async function main() {
      *    9~10.8px 로 찍혔다. 11px 로 올려 10.6~11.9px 이 됐다.
      */
     const chart2 = await readFile('src/components/charts/InteractiveChart.tsx', 'utf8');
-    const fngPage2 = await readFile('src/app/fng/[market]/page.tsx', 'utf8');
+    const fngPage2 = await readFngDetailSrc();
     const assetPage = await readFile('src/app/asset/[id]/page.tsx', 'utf8');
     const tpl9 = await readFile('tools/preview/template.html', 'utf8');
 
@@ -2310,7 +2325,8 @@ async function main() {
     check('다 내린 날도 마찬가지', /가장 덜 내린 것/.test(heatSrc) && /오른 것이 하나도 없습니다/.test(heatSrc));
 
     /* ④ 화면 */
-    check('홈에 붙어 있음', /<HeatBoard \/>/.test(homeSrc) && /HeatBoard/.test(homeSrc));
+    // 2026-11-28 홈을 GPT 시안의 '시장 지수' 판으로 바꾸며 뺐다 — 판 자체(파일 · 규칙)는 남겨 둔다
+    check('홈에서는 뺐다 (GPT 시안 — 시장별 시세가 대신)', !/<HeatBoard \/>/.test(homeSrc) && existsSync('src/components/market/HeatBoard.tsx'));
     check('색은 설정에 따라 JS 가 정함 (앱에 --up 토큰이 없다)',
       /color: f\.color\(dir\)/.test(heatView) && !/var\(--up\)/.test(heatView));
     check('방향을 기호와 글자로도 말함', /f\.glyph\(dir\)/.test(heatView) && /sr-only/.test(heatView));
@@ -2374,7 +2390,10 @@ async function main() {
         bad.length ? bad[0].l.trim().slice(0, 60) : (line ? '확인' : '이름 줄 없음'));
     }
     const idx = await readFile('src/components/market/MarketIndexBoard.tsx', 'utf8');
-    check('아주 좁은 화면에서는 미니 차트를 접어 이름 자리를 내줌', /min-\[360px\]:block/.test(idx));
+    // 시장별 시세(2026-11-28 GPT 시안)는 CSS 가 칸을 나눈다 — src/app/desk.css
+    const deskCssN = await readFile('src/app/desk.css', 'utf8');
+    check('아주 좁은 화면에서는 미니 차트를 접어 이름 자리를 내줌',
+      /@container app \(max-width: 359px\)[\s\S]{0,200}\.quote-spark[^{]*\{ display: none; \}/.test(deskCssN));
 
     const pc = await readFile('src/components/market/PriceCard.tsx', 'utf8');
     check('가격은 자르지 않고 글자를 줄임', /clamp\(15px/.test(pc) && !/tnum truncate text-lg/.test(pc));
@@ -2400,7 +2419,8 @@ async function main() {
     };
     // 사이에 다른 클래스가 끼어도(min-h-[24px] 등) 크기만 본다
     const pcName = nameSize(pc, /className="block[^"]*text-\[(\d+(?:\.\d+)?)px\][^"]*whitespace-nowrap text-fg-strong/);
-    const ixName = nameSize(idx, /className="text-\[(\d+(?:\.\d+)?)px\] leading-snug font-bold whitespace-nowrap text-fg-strong/);
+    // 지수 판 이름 — 16px, 400px 아래에서 15px (desk.css). 작은 쪽을 본다
+    const ixName = Math.min(nameSize(deskCssN, /\.quote-main strong \{ font-size: (\d+(?:\.\d+)?)px/), nameSize(deskCssN, /max-width: 400px\)[^\n]*\.quote-main strong \{ font-size: (\d+(?:\.\d+)?)px/));
     check('가격 카드 이름이 배지(10.5px)보다 확실히 큼', pcName >= 15, `${pcName}px`);
     check('지수 판 이름도 배지보다 확실히 큼', ixName >= 15, `${ixName}px`);
 
@@ -2418,7 +2438,7 @@ async function main() {
     const heat = await readFile('src/components/market/HeatBoard.tsx', 'utf8');
     const oneLine = [
       ['가격 카드', pc, /className="block[^"]*text-\[16px\][^"]*whitespace-nowrap/],
-      ['지수 판', idx, /className="text-\[15px\] leading-snug font-bold whitespace-nowrap/],
+      ['지수 판', deskCssN, /\.quote-main strong \{ font-size: 16px; line-height: 1\.35; color: var\(--fg-strong\); white-space: nowrap; \}/],
       ['시장 화면 종목 줄', region, /className="min-w-0 text-\[13px\] whitespace-nowrap/],
       ['불타는 카드', heat, /font-bold whitespace-nowrap text-fg-strong[\s\S]{0,120}clamp\(13px/],
     ];
@@ -2456,7 +2476,8 @@ async function main() {
      */
     const BOX = [
       ['가격 카드', 16, 246],
-      ['지수 판', 15, 195],
+      // 2026-11-28 홈 시장별 시세(GPT 시안) — 320px 에서 잰 이름 칸 173px (추이 칸은 접힘)
+      ['지수 판', 15, 173],
       ['불타는 카드', 13, 118],
       ['시장 화면 종목 줄', 13, 128],
     ];
@@ -2749,8 +2770,12 @@ async function main() {
     check('할 말이 없으면 줄을 그리지 않음', /return null;/.test(line) && /if \(!line\) return null;/.test(view));
     check('세 마디를 한꺼번에 늘어놓지 않음', /if \(mood && heat\)[\s\S]{0,120}if \(mood && risk\)/.test(line));
     const homeSrc = await readFile('src/app/page.tsx', 'utf8');
-    check('미국 심리 카드가 오늘의 한 줄보다 먼저 보임',
-      homeSrc.includes('<FngSection />') && homeSrc.indexOf('<FngSection />') < homeSrc.indexOf('<TodayLine />'));
+    // 2026-11-28 홈 = GPT 시안의 '시장 지수' 판 — 맨 위가 미국 쫄탐지수 한 장, 그 옆 1년 흐름, 아래 시장별 시세. 오늘 한 줄은 홈에서 뺐다
+    const deskSrc = await readFile('src/components/market/MarketDesk.tsx', 'utf8');
+    check('홈 맨 위가 미국 쫄탐지수 — 그다음 1년 흐름 · 시장별 시세',
+      homeSrc.includes('<MarketDesk />') && !homeSrc.includes('<TodayLine />') &&
+      deskSrc.indexOf('className="market-reading"') < deskSrc.indexOf('className="market-history"') &&
+      deskSrc.indexOf('className="market-history"') < deskSrc.indexOf('<MarketIndexBoard />'));
     const { homeMood, snapshotMood } = await import('../src/lib/homeMood.mjs');
     const scores = Array.from({ length: 101 }, (_, score) => homeMood(score, 0));
     check('공포·탐욕 양쪽 끝에서 글자가 커짐', scores.every((m, n) =>
@@ -2764,7 +2789,9 @@ async function main() {
       [null, -1, 101].every((n) => snapshotMood(moodSnapshot(n)) === null) &&
       ['loading', 'empty', 'error'].every((status) => snapshotMood(moodSnapshot(50, status)) === null) &&
       ['partial', 'stale'].every((status) => snapshotMood(moodSnapshot(0, status)).score === 0) &&
-      [homeSrc, plazaView, tpl16].every((src) => src.includes('snapshotMood(') && src.includes('--mood-position')) &&
+      [plazaView, tpl16].every((src) => src.includes('snapshotMood(') && src.includes('--mood-position')) &&
+      // 홈 바닥 색은 ClimateBody 가 같은 snapshotMood 로 고른다 (2026-11-28)
+      (await readFile('src/components/market/ClimateBody.tsx', 'utf8')).includes('snapshotMood(snapshot)') &&
       [plazaView, tpl16].every((src) => src.includes('pz-mood-track') && src.includes('이전 값')));
 
     check('계기판 왼쪽·정상·오른쪽과 모든 중간 각도', scores.every((m, n) =>
@@ -2777,8 +2804,9 @@ async function main() {
     check('앱과 미리보기가 동일한 반원과 바늘 좌표를 씀', [cover, tpl16].every(source =>
       source.includes('0 0 320 168') && source.includes('mood.angle') && source.includes('160 144)')) &&
       face.includes('0 · 공포') && face.includes('100 · 탐욕'));
-    check('시장 흐름과 뉴스는 선택해서 펼침', ['시세와 시장 흐름', '일정과 뉴스'].every(label =>
-      [homeSrc, tpl16].every(source => source.includes('<summary>' + label + '</summary>'))));
+    // 예전 홈의 두 접기(시세와 시장 흐름 · 일정과 뉴스)는 GPT 시안처럼 홈에서 뺐다 — 미리보기 홈도 시장 지수 판
+    check('예전 홈의 접기는 뺐고 미리보기 홈도 시장 지수 판', ['시세와 시장 흐름', '일정과 뉴스'].every((label) => !homeSrc.includes('<summary>' + label + '</summary>')) &&
+      /\n      home: viewIndices,\n/.test(tpl16));
 
     /*
      * 전일 변화는 말로 — "극단적 공포 · 전일 대비 ↑ 5.5점" 은 점수가 낮은데 오른 날
@@ -2815,7 +2843,7 @@ async function main() {
      * 그 절은 데이터를 받은 뒤에 그려지므로 브라우저의 #이름 스크롤이 닿지 않는다 —
      * HashScroll 이 그 자리가 생길 때까지 기다렸다가 내려 준다.
      */
-    const reasonDetail = await readFile('src/app/fng/[market]/page.tsx', 'utf8');
+    const reasonDetail = await readFngDetailSrc();
     const shell = await readFile('src/components/nav/AppShell.tsx', 'utf8');
     const hashScroll = await readFile('src/components/nav/HashScroll.tsx', 'utf8');
     check('홈의 이유 보기가 기여도 절로 바로 감 (앱)',
@@ -2944,10 +2972,10 @@ async function main() {
      * 흩어져야 한다 (바닥의 단추와 시각은 margin-top:auto 로 붙인다).
      */
     const fngCardSrc = await readFile('src/components/market/FngCard.tsx', 'utf8');
-    const detailSrc = await readFile('src/app/fng/[market]/page.tsx', 'utf8');
+    const detailSrc = await readFngDetailSrc();
     const previewHome = tpl16.slice(tpl16.indexOf('function viewHome()'), tpl16.indexOf('function viewMarketHub()'));
-    check('홈은 경고를 요약보다 먼저 표시', homeSrc.includes('<RiskAlertLine />') &&
-      homeSrc.indexOf('<RiskAlertLine />') < homeSrc.indexOf('<TodayLine />') &&
+    // 경고 한 줄 · 오늘 한 줄은 2026-11-28 홈에서 뺐다(GPT 시안). 예전 홈 함수(미리보기 viewHome)에는 차례가 그대로 남아 있다
+    check('경고 한 줄은 홈에서 뺐고 경제지표 탭에 그대로', !homeSrc.includes('<RiskAlertLine />') &&
       previewHome.includes('시장 경고 · 지표') && previewHome.indexOf('시장 경고 · 지표') < previewHome.indexOf('todayLineText()'));
     check('시장 간 척도 설명은 심리 상세에서 확인', !fngSec.includes('SCALE_WARNING_TEXT') &&
       !previewHome.includes('서로 견줄 수 없습니다') && detailSrc.includes('detail.methodology.scaleWarning') &&
@@ -2989,8 +3017,7 @@ async function main() {
     const first = (sumT?.lines ?? [])[0]?.text ?? '';
     check('내려온 요약도 심리 점수로 시작하지 않음', !/심리 \d/.test(first), first.slice(0, 60));
 
-    check('홈에서 위험 신호등 여섯 장을 뺌',
-      !/<RiskGaugesSection \/>/.test(homeSrc) && /<RiskAlertLine \/>/.test(homeSrc));
+    check('홈에서 위험 신호등 여섯 장을 뺌', !/<RiskGaugesSection \/>/.test(homeSrc));
     const alertLine = await readFile('src/components/market/RiskAlertLine.tsx', 'utf8');
     check('빨간불이 켜진 날에만 한 줄이 뜸', /digest\.alertCount === 0\) return null;/.test(alertLine));
     check('그 줄이 경제지표로 데려감', /href="\/indicators"/.test(alertLine));
@@ -3530,7 +3557,8 @@ async function main() {
       ['src/app/asset/[id]/page.tsx', /aria-label="뒤로"[\s\S]{0,140}?className="tap[^"]*min-w-\[24px\]/],
       ['src/app/fng/[market]/page.tsx', /aria-label="[^"]*"[\s\S]{0,160}?className="tap[^"]*min-w-\[24px\]/],
       ['src/app/market/[region]/page.tsx', /aria-label="지수 목록으로"[\s\S]{0,200}?className="tap[^"]*min-w-\[24px\]/],
-      ['src/app/indices/page.tsx', /href="\/futures"[\s\S]{0,140}?className="tap/],
+      // 옛 지수 화면(선물 시장 →)은 2026-11-28 홈에 합쳤다 — 홈 시장별 시세의 '시장 화면 →' 을 본다. 선물 시장은 더보기 · 찾기에서 간다
+      ['src/components/market/MarketIndexBoard.tsx', /href=\{`\/market\/\$\{g\.market\}`\}[\s\S]{0,60}?className="tap/],
     ];
     for (const [path, re] of backs) {
       check(`${path} — 홀로 선 길의 누를 자리가 24px`, re.test(await readFile(path, 'utf8')));
@@ -3567,7 +3595,7 @@ async function main() {
   /* ---------------- 8-36. 심리 상세를 다시 손본 자리 ---------------- */
   console.log('\n[8-36] 심리 상세 — 같은 말 두 번 · 가중치 · 차례');
   {
-    const page = await readFile('src/app/fng/[market]/page.tsx', 'utf8');
+    const page = await readFngDetailSrc();
     const tpl = await readFile('tools/preview/template.html', 'utf8');
     const engine = await readFile('src/server/fng/engine.ts', 'utf8');
     const defs = await readFile('src/server/fng/definitions.ts', 'utf8');
@@ -3622,7 +3650,8 @@ async function main() {
       /const totalWeight = Math\.max\(1, f\.components\.reduce/.test(tpl));
     /* 매개변수 분해가 `}: {` 로 열 0 의 중괄호를 하나 더 만든다. 거기서 끊으면
        본문을 못 보니, 다음 선언이 시작되는 자리까지를 함수로 본다. */
-    const wb = page.slice(page.indexOf('function WeightBar('), page.indexOf('export default function FngDetailPage'));
+    // WeightBar 는 2026-11-28 FngFactors.tsx 로 옮겼다 — 그 파일의 본 함수 앞까지
+    const wb = page.slice(page.indexOf('function WeightBar('), page.indexOf('export function FngFactors'));
     check('막대 색에 심리의 색(빨강·초록)을 쓰지 않음',
       wb !== '' && !/scoreColor|scoreFill|var\(--(?:warn|danger|ok)\)/.test(wb));
     check('길이만으로 뜻이 가지 않게 숫자를 함께 둠', /formatNumber\(weight, 0\)\}%/.test(wb));
@@ -3856,10 +3885,11 @@ async function main() {
       overlayChips({ trend: { name: 'S&P 500', maDays: 252, above: null, gapPct: null }, vix: null }).every((c) => c.value === '산출 불가' && c.sub === null));
 
     const rd = (f) => readFile(f, 'utf8');
-    const [chartSrc, fngPage, homeCard, css, tplO, buildO, liveIdx, snapSrc, route, ovSrv] = await Promise.all([
-      'src/components/charts/InteractiveChart.tsx', 'src/app/fng/[market]/page.tsx', 'src/components/market/HomeMoodCard.tsx',
+    const [chartSrc, homeCard, css, tplO, buildO, liveIdx, snapSrc, route, ovSrv] = await Promise.all([
+      'src/components/charts/InteractiveChart.tsx', 'src/components/market/HomeMoodCard.tsx',
       'src/app/home-mood.css', 'tools/preview/template.html', 'tools/preview/build.mjs', 'src/server/adapters/live/index.ts',
       'src/server/snapshot.ts', 'src/app/api/fng/[market]/route.ts', 'src/server/overlays.ts'].map(rd));
+    const fngPage = await readFngDetailSrc();
     // 그리는 차례: 음영 → 선 → 표식 → 띠. 띠를 선보다 먼저 그렸더니 같은 날의 위기 표식 점선에 가려 안 보였다
     const iShade = chartSrc.indexOf("if (sp.kind !== 'shade') return null;");
     const iSeries = chartSrc.indexOf('{/* 시리즈 */}');
@@ -4069,12 +4099,14 @@ async function main() {
      * '오늘 왜 움직였나'(기여도)를 요약 바로 아래로, 긴 설명 셋(차트 읽는 법 · 사이클과 구간 통계 · 산출 방법)을 접었다.
      */
     const rd = (f) => readFile(f, 'utf8');
-    const [pg, crisis, contrib, tplF] = await Promise.all(['src/app/fng/[market]/page.tsx', 'src/components/market/CrisisMarkers.tsx',
+    const [crisis, contrib, tplF] = await Promise.all(['src/components/market/CrisisMarkers.tsx',
       'src/components/charts/ContributionBars.tsx', 'tools/preview/template.html'].map(rd));
+    const pg = await readFngDetailSrc();
     const order = (t, marks) => marks.map((m) => t.indexOf(m));
     const ao = order(pg, ['aria-label="점수 요약"', 'id="fng-contrib-title"', 'id="fng-chart-title"', 'id="fng-cycle-title"', 'id="fng-comp-title"', 'id="fng-method-title"']);
     check('앱 차례 — 요약 · 기여도 · 추이 · 사이클 · 구성요소 · 산출 방법', ao.every((v, i) => v > 0 && (i === 0 || ao[i - 1] < v)), ao.join(' < '));
-    const vf = tplF.slice(tplF.indexOf('  function viewFng() {'), tplF.indexOf('\n  function ', tplF.indexOf('  function viewFng() {') + 10));
+    // viewFng(factorsOnly) — 홈 '지수 분석 보기' 가 기여도부터를 같이 쓴다 (2026-11-28)
+    const vf = tplF.slice(tplF.indexOf('  function viewFng(factorsOnly) {'), tplF.indexOf('\n  function ', tplF.indexOf('  function viewFng(factorsOnly) {') + 10));
     const to = order(vf, ['<h2>점수 상승·하락 기여도</h2>', '<h2>점수 추이</h2>', '<h2>사이클과 구간 통계</h2>', '<h2>구성요소와 가중치</h2>', '<h2>산출 방법</h2>']);
     check('미리보기도 같은 차례', to.every((v, i) => v > 0 && (i === 0 || to[i - 1] < v)), to.join(' < '));
     check('긴 설명 셋을 접음 — 차트 읽는 법 · 사이클과 구간 통계 · 산출 방법 (앱)',
@@ -4216,31 +4248,36 @@ async function main() {
       `${ev.length}개`);
     const now = ta.techNow(m4);
     check('기법 카드 — 다이버전스 · RSI · 슈퍼트렌드(후순위) 순서, 결론은 \'조건 충족\' 또는 \'없음\'',
-      now.rows.map((r) => r.key).join(',') === 'tdiv,trsi,tst' && /^(상승 쪽 조건 충족 ▲|하락 쪽 조건 충족 ▼|기법 조건 없음)$/.test(now.head.text) && /후순위/.test(now.rows[2].name),
+      // 2026-11-28 방어적은 조건 뒤 슈퍼트렌드를 기다리는 동안 '추세 확인 전' 이라고 적는다 ([8-47])
+      now.rows.map((r) => r.key).join(',') === 'tdiv,trsi,tst' && /^(상승 쪽 조건 충족 ▲|하락 쪽 조건 충족 ▼|(상승|하락) 쪽 조건 · 추세 확인 전|기법 조건 없음)$/.test(now.head.text) && /후순위/.test(now.rows[2].name),
       now.head.text);
     check('처음 여는 봉 단위는 4시간봉', ta.TA_DEFAULT_TF === '4h');
     // 2026-11-27 사용자: "지표를 좀 더 잘 보이게 간단하게, 숫자들은 크게" — 결론 한 줄 + 큰 숫자 칸 여섯
     const board = ta.taBoard(m4);
     // 이어서 사용자: "rsi 는 다이버전스랑 같이 합쳐서" — RSI 칸 하나에 다이버전스를 둘째 값으로
-    check('지금 상태는 결론 한 줄 + 큰 숫자 칸 다섯 (RSI · 다이버전스 한 칸 · 슈퍼트렌드 · 20/60선 · 1년선 · OBV)',
-      board.tiles.map((t) => t.key).join(',') === 'rsi,st,ma,trend,obv' && board.tiles.every((t) => t.big.length <= 8) &&
-      /^(▲ 상승 다이버전스|▼ 하락 다이버전스|다이버전스 없음)$/.test(board.tiles[0].sub?.big ?? ''),
+    // 2026-11-28 맨 앞에 종목 쫄탐 칸 ([8-47])
+    check('지금 상태는 결론 한 줄 + 큰 숫자 칸 여섯 (종목 쫄탐 · RSI · 다이버전스 한 칸 · 슈퍼트렌드 · 20/60선 · 1년선 · OBV)',
+      board.tiles.map((t) => t.key).join(',') === 'score,rsi,st,ma,trend,obv' && board.tiles.every((t) => t.big.length <= 8) &&
+      /^(▲ 상승 다이버전스|▼ 하락 다이버전스|다이버전스 없음)$/.test(board.tiles[1].sub?.big ?? ''),
       board.tiles.map((t) => t.big).join(' | '));
     const cssBig = await readFile('src/app/ta.css', 'utf8');
     const px = (sel) => Number((cssBig.match(new RegExp(sel.replace(/[.[\]"=]/g, (c) => '\\' + c) + '\\s*\\{[^}]*font-size:\\s*([\\d.]+)px')) ?? [])[1]);
-    check('숫자는 크게 — 칸 값 28px 이상 · RSI 36px · 결론 22px · 가격 24px · 차트 축 13px',
-      px('.ta-big') >= 28 && px('.ta-tile[data-k="rsi"] .ta-big') >= 36 && px('.ta-vhead b') >= 22 && px('.ta-title .ta-last') >= 24 && px('.ta-axis') >= 13 &&
-      px('.ta-tip-v') >= 13 && px('.ta-cross-tagt') >= 13,
-      ['.ta-big', '.ta-tile[data-k="rsi"] .ta-big', '.ta-vhead b', '.ta-title .ta-last', '.ta-axis', '.ta-tip-v', '.ta-cross-tagt'].map(px).join(','));
+    // 2026-11-28 GPT 시안 — 큰 숫자 칸 대신 '지금' 두 줄과 시가 · 고가 · 저가 · 종가 줄. 가격은 크게, 숫자 줄도 12px 아래로 내려가지 않는다
+    check('숫자 크기 — 가격 24px · 차트 축 13px · 숫자 줄 13.5px · 지금 줄 13px · 숫자 줄 값은 12px 아래로 안 줄어듦',
+      px('.ta-title .ta-last') >= 24 && px('.ta-axis') >= 13 && px('.ta-read') >= 13 && px('.ta-now') >= 13 &&
+      /\.ta-read dd \{[^}]*font-size: clamp\(12px,/.test(cssBig),
+      ['.ta-title .ta-last', '.ta-axis', '.ta-read', '.ta-now'].map(px).join(','));
     // 이어서 사용자: "차트에서 그래프나 누르는 곳에 숫자 나오게" — 누른 봉의 숫자 상자 · 축 꼬리표
     {
       const tc = await import('../src/lib/taChart.mjs');
       const out = tc.taChartHtml(m4, { from: Math.max(0, m4.n - 130), to: m4.n - 1, width: 360 });
-      const tip = tc.taCrossSvg(m4, out.layout, m4.n - 3, { price: (v) => v.toFixed(2), stamp: () => '' });
-      check('차트를 누르면 그 봉의 숫자 — 세로선 · 종가 · RSI 꼬리표 · 상자(종가 · 시가 · 고저 · RSI · 슈퍼트렌드 · 20/60선 · 1년선)',
-        /<g class="ta-crossg"><\/g>/.test(out.html) && (tip.match(/class="ta-cross-tag"/g) ?? []).length === 2 &&
-        ['종가', '시가', '고 · 저', 'RSI', '슈퍼트렌드', '20선', '60선', '1년선'].every((k) => tip.includes(`class="ta-tip-l">${k}<`)) &&
-        tip.includes(`>${m4.c[m4.n - 3].toFixed(2)}</text>`));
+      const tip = tc.taCrossSvg(m4, out.layout, m4.n - 3);
+      const quote = tc.taQuoteHtml(m4, m4.n - 3, (v) => v.toFixed(2), () => '1.1');
+      // 2026-11-28 GPT 시안 — 누른 봉은 세로 · 가로 점선, 숫자는 차트 위 줄(시각 · 종목 쫄탐 · RSI · OBV, 시가 · 고가 · 저가 · 종가)
+      check('차트를 누르면 그 봉 — 세로 · 가로 점선, 위 줄에 시가 · 고가 · 저가 · 종가',
+        /<g class="ta-crossg"><\/g>/.test(out.html) && (tip.match(/class="ta-cross"/g) ?? []).length === 1 && (tip.match(/class="ta-horizontal"/g) ?? []).length === 1 &&
+        !/ta-tip|ta-cross-tag/.test(tip) && ['시가', '고가', '저가', '종가'].every((k) => quote.includes(`<dt>${k}</dt>`)) &&
+        quote.includes(`<dt>종가</dt><dd>${m4.c[m4.n - 3].toFixed(2)}</dd>`) && /^<time>1\.1 · 종목 쫄탐 .* · RSI .* · OBV .*<\/time>/.test(quote));
     }
 
     const rd = (f) => readFile(f, 'utf8');
@@ -4254,14 +4291,18 @@ async function main() {
       /__TA_LIB__/.test(tpl) && /__TA_CHART__/.test(tpl) && /__TA_CSS__/.test(tpl) &&
       /inlineModule\('\.\.\/\.\.\/src\/lib\/ta\.mjs'\)/.test(build) && /inlineModule\('\.\.\/\.\.\/src\/lib\/taChart\.mjs'\)/.test(build) &&
       /src\/app\/ta\.css/.test(build) && /from '@\/lib\/ta\.mjs'/.test(page) && /from '@\/lib\/taChart\.mjs'/.test(page) && !/^import /m.test(lib + chart));
-    check('앱 · 미리보기가 같은 마크업 — 찾기 · 자주 보는 종목 · 봉 단위 · 지금 상태(큰 숫자 칸) · 차트 · 구간',
-      ['ta-search', 'ta-seg', 'ta-chart', 'ta-ranges', 'ta-read', 'ta-fold', 'ta-howto', 'ta-mood'].every((c) => page.includes(`"${c}"`) && vr.includes(`"${c}`)) &&
-      ['taSuggestHtml(', 'taQuickHtml(', 'taBoardHtml(taBoard('].every((f) => page.includes(f.replace('taBoardHtml(taBoard(', 'taBoardHtml(')) && vr.includes(f)) &&
+    // 2026-11-28 GPT 시안 — 기간 단추 · 큰 숫자 칸 · 산출 방법 접기 · 보는 순서 대신 성향 → '지금' 두 줄 → 숫자 줄 → 차트 → 시간 이동
+    check('앱 · 미리보기가 같은 마크업 — 찾기 · 자주 보는 종목 · 봉 단위 · 성향 · 지금 두 줄 · 숫자 줄 · 차트 · 시간 이동',
+      ['ta-search', 'ta-seg', 'ta-chart', 'ta-read', 'ta-mood', 'ta-zones', 'ta-pan'].every((c) => page.includes(`"${c}"`) && vr.includes(`"${c}`)) &&
+      page.includes('"ta-zones ta-now"') && vr.includes('"ta-zones ta-now"') &&
+      !['ta-ranges', 'ta-fold', 'ta-howto', 'ta-lede'].some((c) => page.includes(`"${c}"`) || vr.includes(`"${c}"`)) &&
+      ['taSuggestHtml(', 'taQuickHtml(', 'taNowHtml(taNowLines(', 'taQuoteHtml('].every((f) => page.includes(f) && vr.includes(f)) &&
       // 그림은 한 번 만든 innerHTML 객체를 다시 쓴다 — 렌더마다 새 객체면 누른 봉의 숫자 상자가 지워진다
       /chartInner: chart \? \{ __html: chart\.html \}/.test(page) && /dangerouslySetInnerHTML=\{view\.chartInner\}/.test(page) &&
       /taCrossSvg\(model, view\.chart\.layout, i/.test(page) && /taCrossSvg\(m, refLayout, i/.test(tpl) &&
-      /const board = taBoard\(model\)/.test(page) &&
-      /taChartHtml\(/.test(page) && /taChartHtml\(/.test(tpl) && /mark: taBoard\(m\)\.mark/.test(tpl) && /mark: board\.mark/.test(page));
+      /const board = taBoard\(model, undefined, profile\)/.test(page) &&
+      /taChartHtml\(/.test(page) && /taChartHtml\(/.test(tpl) && /const board = taBoard\(m, undefined, state\.ref\.profile\)/.test(tpl) &&
+      /mark: board\.mark/.test(tpl) && /mark: board\.mark/.test(page));
     // 2026-11-27 사용자: "차트에서 왜 점 같은 거 있지? 너무 가독성이 떨어지는데" — 흩뿌린 점 · 흐린 ▲▼ 를 빼고 가장 최근 조건 하나만
     const svgNow = (await import('../src/lib/taChart.mjs')).taChartHtml(m4, { from: Math.max(0, m4.n - 130), to: m4.n - 1, width: 360, mark: ta.taBoard(m4).mark }).html;
     check('차트에 점(●) · 흐린 슈퍼트렌드 ▲▼ 없음 — 최근 기법 조건만 세로 점선 하나와 꼬리표',
@@ -4284,6 +4325,243 @@ async function main() {
     check('/chart 화면이 열림 · 하단 고지가 있음', pr.status === 200 && prText.includes('종목 차트') && prText.includes('본 서비스는 정보 제공 목적이며 투자 조언이 아닙니다'));
     const old = await fetch(`${BASE}/ref`, { redirect: 'manual' });
     check('옛 주소 /ref 는 남기지 않음 (이 PR 안에서 바뀐 이름)', old.status === 404, String(old.status));
+  }
+
+  /* ---------------- 8-48. 홈 '시장 지수' 판 (2026-11-28 GPT 시안 #24) ---------------- */
+  console.log('\n[8-48] 홈 시장 지수 판 — GPT 시안을 실제 앱으로');
+  {
+    /*
+     * 사용자: "실제 사이트를 GPT 시안처럼" (#24 · #26 을 병합한 뒤). 홈 = 미국 쫄탐지수 한 장(뒤에 얼음 · 불) + 1년 흐름 +
+     * '지수 분석 보기'(심리 상세를 홈 안에서) + 시장별 시세(전체 · 국내 · 미국, 등락률순). '지수' · '심리 상세' 탭은 홈에 합쳤다.
+     * 세 곳 — 앱(MarketDesk) · 미리보기(viewIndices) · 같은 CSS(desk.css) · 같은 계산(desk.mjs).
+     */
+    const rd = (f) => readFile(f, 'utf8');
+    const [desk, deskLib, deskCss, board, climate, tplD, buildD, layoutD, factors, nav] = await Promise.all([
+      'src/components/market/MarketDesk.tsx', 'src/lib/desk.mjs', 'src/app/desk.css', 'src/components/market/MarketIndexBoard.tsx',
+      'src/components/market/ClimateBody.tsx', 'tools/preview/template.html', 'tools/preview/build.mjs', 'src/app/layout.tsx',
+      'src/components/market/FngFactors.tsx', 'src/components/nav/Navigation.tsx'].map(rd));
+    const dl = await import('../src/lib/desk.mjs');
+    // 계산
+    check('얼음 · 불 구간은 20점마다 — 0~39 얼음, 40~59 없음, 60~100 불, 점수 없으면 없음',
+      [0, 19, 20, 39].every((v) => dl.deskWeather(v) === 'frost') && [40, 59].every((v) => dl.deskWeather(v) === null) &&
+      [60, 80, 100].every((v) => dl.deskWeather(v) === 'fire') && dl.deskWeather(null) === null && dl.deskClimate(null) === 'neutral' &&
+      dl.deskClimate(16) === 'frost' && dl.deskClimate(30) === 'ice' && dl.deskClimate(85) === 'flame');
+    check('번지는 정도는 50 에서 멀수록 — 8 · 92 에서 다 참, 점수 없으면 0',
+      dl.deskExtent(50) === 0 && dl.deskExtent(8) === 1 && dl.deskExtent(92) === 1 && dl.deskExtent(null) === 0);
+    const day = 86_400_000;
+    const h = dl.deskHistory([{ t: 0, v: 10 }, { t: 400 * day, v: 20 }, { t: 401 * day, v: null }, { t: 402 * day, v: 30 }], 402 * day);
+    check('1년 흐름 — 점수를 낸 시각에서 365일 안, 빈 날(null)은 빼고 0 으로 채우지 않음',
+      h && h.points.length === 2 && h.points.every((p) => p.v !== null) && h.points[0].x === 0 && h.points[1].x === 600 && h.points[1].y === 104 - 30 &&
+      dl.deskHistory([{ t: 0, v: 1 }], 0) === null);
+    const sorted = dl.deskSort([{ id: 'a' }, { id: 'b' }, { id: 'c' }], 'up', (id) => ({ a: 1, b: null, c: 3 })[id]);
+    check('등락률순 — 값이 없는 줄은 맨 아래(0 으로 보지 않음), 기본순은 카탈로그 차례',
+      sorted.map((x) => x.id).join('') === 'cab' && dl.deskSort([{ id: 'a' }, { id: 'b' }], 'default', () => 1).map((x) => x.id).join('') === 'ab');
+    // 세 곳 — 같은 마크업 · 같은 CSS · 같은 계산
+    const vi = tplD.slice(tplD.indexOf('  function viewIndices() {'), tplD.indexOf('\n  /* 1년 흐름 위 점 하나'));
+    check('앱 · 미리보기가 같은 판 — 쫄탐지수 한 장 · 1년 흐름 · 지수 분석 보기 · 시장별 시세',
+      ['market-desk', 'market-summary', 'market-reading', 'market-number', 'market-scale', 'market-comps', 'market-history', 'market-chart-head', 'board-heading'].every((c) => desk.includes(`"${c}"`) && vi.includes(`"${c}`)) &&
+      ['data-mood-fold="toggle"', 'aria-controls="home-factors"', 'data-probe="desk"', 'id="home-factors"'].every((k) => desk.includes(k) && vi.includes(k)) &&
+      /deskHistory\(detail\.history/.test(desk) && /deskHistory\(d\.history/.test(vi) && /deskFrostSvg\(\)/.test(desk) &&
+      // 미리보기는 판 앞의 deskWeatherHtml 이 얼음 그림을 넣는다
+      /function deskWeatherHtml\(score\)[\s\S]{0,300}deskFrostSvg\(\)/.test(tplD) && vi.includes('deskWeatherHtml(score)'));
+    check('시장별 시세도 같은 마크업 — 고르기 · 줄 세우기 · 지수 정보 펼치기',
+      ['quote-tools', 'quote-grid', 'quote-board', 'quote-note', 'quote-columns', 'quote-row', 'quote-main', 'quote-name', 'quote-spark', 'quote-value'].every((c) => board.includes(`"${c}"`) && tplD.includes(`"${c}`)) &&
+      /DESK_BOARD_MARKETS\.map/.test(board) && /DESK_BOARD_MARKETS\.map/.test(tplD) && /deskSort\(/.test(board) && /deskSort\(/.test(tplD) &&
+      board.includes('<summary>지수 정보</summary>') && tplD.includes('<summary>지수 정보</summary>'));
+    check('CSS · 계산은 한 곳 — 미리보기는 같은 파일을 끼워 넣음(그림은 data: 로)',
+      /@import '\.\/desk\.css';/.test(await rd('src/app/globals.css')) && /__DESK_CSS__/.test(tplD) && /__DESK_LIB__/.test(tplD) &&
+      /inlineModule\('\.\.\/\.\.\/src\/lib\/desk\.mjs'\)/.test(buildD) && /function deskCss\(\)/.test(buildD) && !/^import /m.test(deskLib));
+    // 지수 분석 — 심리 상세의 기여도부터를 홈 안에서 (앱 FngFactors · 미리보기 viewFng(true))
+    check('지수 분석 보기는 심리 상세와 같은 내용을 홈 안에서 펼침',
+      /<FngFactors detail=\{detail\} market="us" \/>/.test(desk) && /<FngFactors detail=\{detail\} market=\{market\} \/>/.test(await readFngDetailSrc()) &&
+      /viewFng\(true\)/.test(vi) && /\(factorsOnly \? '' : \(/.test(tplD) && /Date\.parse\(detail\.computedAt\)/.test(factors));
+    // 탭 — 지수 · 심리 상세는 홈에 합침
+    check('하단 탭에 지수 · 심리 상세가 없음 (앱 · 미리보기)', !/href: '\/indices'/.test(nav) && !/\{ id: 'indices', label:/.test(tplD) && !/\{ id: 'fng', label:/.test(tplD) &&
+      /const TAB_VIEWS = \['home', 'ref', 'basics', 'calendar', 'plaza'\];/.test(tplD));
+    // 바닥 색 · 그림
+    check('바닥 색은 쫄탐지수 구간에 — 앱 ClimateBody · 미리보기 render 가 같은 deskClimate',
+      /<ClimateBody \/>/.test(layoutD) && /document\.body\.dataset\.climate = climate/.test(climate) && /document\.body\.dataset\.climate = deskClimate\(/.test(tplD));
+    check('얼음 · 불 그림 파일과 불 영상의 라이선스 표기가 있음',
+      ['glacier.webp', 'hearth.webp', 'film-still.webp', 'fire.webm'].every((f) => existsSync(`public/climate/${f}`)) &&
+      /MIT License[\s\S]*Payut Charoensri/.test(await rd('public/climate/README.txt')) && /url\(\/climate\/glacier\.webp\)/.test(deskCss));
+    check('움직임을 줄이면 얼음이 자라지 않고 불 영상도 멈춤', /prefers-reduced-motion: reduce\)[\s\S]{0,120}\.home-weather \{ animation: none; \}[\s\S]{0,80}\.hearth-window video \{ display: none; \}/.test(deskCss));
+    // 값이 없으면 — 0 이 아니라 '—' 와 까닭
+    check('점수 · 전일 대비가 없으면 0 이 아니라 — · 산출 불가 (앱 · 미리보기)',
+      /\{score \?\? '—'\}/.test(desk) && desk.includes("'산출 불가'") && /: '—'\}<\/dd>/.test(desk) &&
+      vi.includes("(score === null ? '—' : score)") && vi.includes("'산출 불가'") && vi.includes(": '—') + '</dd>"));
+    const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+    check('사고팔 말 없음 (규칙 1절)', ![desk, deskLib, board, vi].some((t) => /(매수|매도|사세요|파세요|추천|매매 신호)/.test(strip(t))));
+    // 실제 화면
+    const homeH = await (await fetch(`${BASE}/`)).text();
+    check('홈 서버 응답에 판 · 시장별 시세 · 하단 고지', homeH.includes('class="market-desk"') && homeH.includes('id="idx-us"') && homeH.includes('id="idx-kr"') &&
+      homeH.includes('본 서비스는 정보 제공 목적이며 투자 조언이 아닙니다'));
+  }
+
+  console.log('\n[8-47] 종목 쫄탐 — 시장 쫄탐지수 + 1년선 · OBV 를 모은 0~100 · 방어적 / 공격적 · 신호 줄 · 확대 / 이동');
+  {
+    /*
+     * 2026-11-28 사용자: "매매기준은 기본적으로 쫄탐지수를 참고해서 차트에 표기해라, 내가 올려준 지표 4가지는 보조지표고,
+     * 아니면 그 모든 걸 고려해서 지수를 다시 짤까?" → 고른 것: 종목별 종합 점수(홈 쫄탐지수는 그대로, 재료 하나로),
+     * 문구는 '상승 쪽 조건'(규칙 1절 그대로), 기준은 RSI 30 · 80 · 쫄탐 20 · 80, 공격적은 하나만 · 방어적은 둘 다 + 슈퍼트렌드 확인.
+     */
+    const ta = await import('../src/lib/ta.mjs');
+    const tc = await import('../src/lib/taChart.mjs');
+    const mode = (await getJson('/api/health')).body?.mode;
+    const fng = (await getJson('/api/fng/us')).body?.detail;
+    const hist = fng?.history ?? [];
+    const dayKey = (t) => Math.floor(t / 86_400_000);
+    const moodByDay = new Map(hist.map((p) => [dayKey(p.t), p.v]));
+    const assets = [['spx', '1d'], ['spx', '4h'], ['tsla', '4h'], ['samsung', '4h'], ['kospi', '1d'], ['nvda', '1d']];
+    const got = [];
+    for (const [a, tf] of assets) got.push([a, tf, (await getJson(`/api/ta?a=${a}&tf=${tf}`)).body ?? {}]);
+
+    check('차트 응답에 미국 쫄탐지수 일별 값 — 같은 모드(섞지 않음) · 봉 범위만 · 오름차순',
+      got.every(([, , r]) => r.mode === mode && r.mood?.market === 'us' && r.mood.t.length > 20 && r.mood.t.length === r.mood.v.length &&
+        r.mood.t.every((t, i, arr) => i === 0 || arr[i - 1] < t) && r.mood.t[0] >= r.bars[0].t - 8 * 86_400_000 && r.moodNote === null),
+      got.map(([a, tf, r]) => `${a}:${tf} ${r.mood?.t?.length ?? '없음'}`).join(' · '));
+    check('차트의 시장 쫄탐 = 심리 상세의 쫄탐지수 (같은 엔진 · 같은 날 같은 값)',
+      got.every(([, , r]) => r.mood.t.every((t, i) => !moodByDay.has(dayKey(t)) || moodByDay.get(dayKey(t)) === r.mood.v[i])) &&
+      got[0][2].mood.v.at(-1) === hist.at(-1)?.v, `마지막 ${got[0][2].mood?.v?.at(-1)} / ${hist.at(-1)?.v}`);
+
+    const models = got.map(([a, tf, r]) => [a, tf, r, ta.taModel({ tf, bars: r.bars, daily: r.daily, gmtoffset: r.gmtoffset, market: r.market, mood: r.mood })]);
+    // 2026-11-28 처음에는 RSI 30 을 넣었는데 점수가 RSI 와 거의 같이 움직여(상관 0.77~0.94) 사용자 결정으로 뺐다
+    check('비중은 시장 쫄탐 50 · 1년선 괴리 25 · OBV 25 (RSI 는 점수에 넣지 않음), 기준은 20 · 80',
+      JSON.stringify(ta.TA_SCORE_W) === '{"mood":50,"gap":25,"obv":25}' && ta.TA_SCORE_LOW === 20 && ta.TA_SCORE_HIGH === 80 &&
+      ta.TA_RSI_LOW === 30 && ta.TA_RSI_HIGH === 80 && models.every(([, , , m]) => m.score.parts.rsi === undefined));
+    {
+      let bad = 0;
+      let seen = 0;
+      for (const [, , , m] of models) {
+        const p = m.score.parts;
+        for (let i = 0; i < m.n; i += 1) {
+          const v = m.score.v[i];
+          const g = p.gap[i];
+          const o = p.obv[i];
+          const can = Number.isFinite(p.mood[i]) && (Number.isFinite(g) || Number.isFinite(o));
+          if (v === null) { if (can) bad += 1; continue; }
+          seen += 1;
+          const want = Number.isFinite(g) && Number.isFinite(o)
+            ? (p.mood[i] * 50 + g * 25 + o * 25) / 100
+            : (p.mood[i] + (Number.isFinite(g) ? g : o)) / 2;
+          if (!can || !(v >= 0 && v <= 100) || Math.abs(v - want) > 1e-9) bad += 1;
+        }
+      }
+      check('종목 쫄탐 = 재료의 가중평균(0~100) — 1년선 · OBV 중 하나만 있으면 시장 50 : 그 하나 50, 둘 다 없으면 없음',
+        bad === 0 && seen > 1000, `${seen}봉 · 어긋남 ${bad}`);
+    }
+    {
+      // Codex 리뷰: obvOsc 는 거래량이 하나라도 빠지면 시리즈 전체를 내지 않아, 점수에 쓰면 뒤 봉 하나가 지난 점수를 모두 바꿨다
+      const [, , r, m] = models[1];
+      const more = [...r.bars, { t: r.bars.at(-1).t + 4 * 3600_000, o: 1, h: 1, l: 1, c: 1, v: null }];
+      const m2 = ta.taModel({ tf: r.tf, bars: more, daily: r.daily, gmtoffset: r.gmtoffset, market: r.market, mood: r.mood });
+      check('OBV 재료는 그 봉까지의 거래량만 — 뒤에 거래량이 빠진 봉이 붙어도 앞 점수가 그대로',
+        m2.score.v.slice(0, m.n).every((v, i) => v === m.score.v[i]) && m2.score.parts.obv[m.n] === null);
+    }
+    {
+      // 미리 당겨 쓰지 않는다 — 미국 일봉은 그날 값, 4시간봉 · 한국은 전날까지의 값
+      const dayOf = (t, off) => Math.floor((t / 1000 + off) / 86400);
+      const prevVal = (d, same) => { let best = null; let bd = -Infinity; for (const p of hist) { const k = dayKey(p.t); if ((same ? k <= d : k < d) && k > bd) { bd = k; best = p.v; } } return d - bd <= 5 ? best : null; };
+      let bad = 0;
+      for (const [, tf, r, m] of models) {
+        const same = tf === '1d' && r.market === 'us';
+        for (const i of [m.n - 1, m.n - 2, m.n - 7, Math.floor(m.n / 2)]) {
+          if (m.score.parts.mood[i] !== prevVal(dayOf(m.t[i], r.gmtoffset), same)) bad += 1;
+        }
+      }
+      check('시장 쫄탐은 봉이 끝날 때 이미 나온 값만 — 미국 일봉은 같은 날, 4시간봉 · 한국은 전날까지', bad === 0, `어긋남 ${bad}`);
+    }
+    {
+      let bad = 0;
+      let agg = 0;
+      let def = 0;
+      for (const [, , , m] of models) {
+        const A = ta.taSignals(m, 'aggressive').list;
+        const D = ta.taSignals(m, 'defensive').list;
+        agg += A.length; def += D.length;
+        for (const e of A) {
+          const r = m.rsi[e.setup];
+          const s = m.score.v[e.setup];
+          const ok = e.i === e.setup && (e.why.includes('div') ||
+            (e.side === 'up' ? (s !== null && s <= 20) || r <= 30 : (s !== null && s >= 80) || r >= 80));
+          if (!ok) bad += 1;
+        }
+        for (const e of D) {
+          const r = m.rsi[e.setup];
+          const s = m.score.v[e.setup];
+          const both = e.side === 'up' ? s !== null && s <= 20 && r <= 30 : s !== null && s >= 80 && r >= 80;
+          const ok = m.st.dir[e.i] === e.side && e.i >= e.setup && e.i <= e.setup + ta.TA_CONFIRM && (both || e.why.includes('div'));
+          if (!ok) bad += 1;
+        }
+      }
+      check('공격적 — 둘 중 하나가 시작된 봉에 바로 / 방어적 — 둘 다 닿은 뒤 슈퍼트렌드가 같은 쪽인 봉', bad === 0 && agg > def && def > 0,
+        `공격적 ${agg} · 방어적 ${def} · 어긋남 ${bad}`);
+    }
+    {
+      const texts = [];
+      for (const [, , , m] of models) for (const p of ta.TA_PROFILES) {
+        const b = ta.taBoard(m, undefined, p);
+        texts.push(b.verdict.text, b.verdict.sub, ...b.tiles.map((t) => `${t.label} ${t.big} ${t.cap} ${t.note ?? ''}`));
+      }
+      const pushy = texts.filter((t) => /매수|매도|사세요|파세요|진입|청산|목표가|손절|익절|추천/.test(t));
+      check('결론 · 칸 문구는 \'상승 쪽 · 하락 쪽 조건\' — 매수 · 매도 말 없음 (규칙 1절)', pushy.length === 0 &&
+        texts.some((t) => /^(상승|하락) 쪽 조건/.test(t)), `${texts.length}줄 중 ${pushy.length}`);
+    }
+    {
+      const [, , , m] = models[2];
+      const b = ta.taBoard(m, undefined, 'aggressive');
+      const out = tc.taChartHtml(m, { from: m.n - 130, to: m.n - 1, width: 360, signals: b.signals, mark: b.mark, profileText: '공격적' });
+      const inView = b.signals.filter((e) => e.i >= m.n - 130).length;
+      check('차트 — 표시 봉마다 ▲ ▼ (점 없음) · 개수 줄',
+        (out.html.match(/class="ta-sig( ta-sig-strong)?"/g) ?? []).length === inView && !/<circle /.test(out.html) &&
+        /<p class="ta-count">보이는 구간 · 공격적 · 상승 쪽 조건 \d+번 · 하락 쪽 조건 \d+번<\/p>/.test(out.html) &&
+        b.tiles[0].key === 'score' && /^\d+$/.test(b.tiles[0].big),
+        `표시 ${inView}`);
+      // 2026-11-28 사용자: "밑에 보조 지표가 너무 꼴보기 싫은데 … 아래에는 한칸에다가 신호 표시만"
+      const sTo = m.score.v[m.n - 1];
+      const strips = [...out.html.matchAll(/class="ta-strip-on( both)?"/g)];
+      check('가격 아래는 신호 줄 하나 — 종목 쫄탐 · RSI · OBV 칸 없음, 줄 제목에 숫자, 기준에 닿은 구간만 칠함',
+        /<rect [^>]*class="ta-strip"\/>/.test(out.html) && !/RSI 14 ·|OBV 오실레이터|class="ta-ptitle">종목 쫄탐/.test(out.html) &&
+        out.html.includes(`신호 · 쫄탐 ${Math.round(sTo)} · RSI ${m.rsi[m.n - 1].toFixed(1)} · OBV `) &&
+        out.layout.SG && !out.layout.RS && strips.length > 0 &&
+        /신호 줄 — 옅게: 종목 쫄탐 20 이하 · 80 이상 또는 RSI 30 이하 · 80 이상 하나, 진하게: 둘 다 · ▲▼ 다이버전스/.test(out.html),
+        `칠한 구간 ${strips.length}`);
+      const qn = tc.taQuoteHtml(m, m.n - 3, (v) => v.toFixed(2), () => '1.1');
+      check('누른 봉의 숫자 줄에 종목 쫄탐 · RSI · OBV (GPT 시안)',
+        qn.startsWith(`<time>1.1 · 종목 쫄탐 ${Math.round(m.score.v[m.n - 3])} · RSI ${m.rsi[m.n - 3].toFixed(1)} · OBV `));
+      // '지금' 두 줄 — 점수 · 구간 · 재료, 그리고 고른 성향의 결론(차트 화면 위)
+      const nl = ta.taNowLines(m, 'defensive');
+      check('지금 두 줄 — 종목 쫄탐 · 구간 · 재료(시장 · 1년선 · OBV) + 성향의 결론',
+        nl.score === Math.round(m.score.v[m.n - 1]) && /^시장 \d+ · 1년선 (\d+|없음) · OBV (\d+|없음)$/.test(nl.parts) &&
+        /^(공포 쪽 ▲|탐욕 쪽 ▼|중간)$/.test(nl.zone) && tc.taNowHtml(nl).includes(`<strong>${nl.head.text}</strong> · ${nl.sub}`), `${nl.score} ${nl.zone} ${nl.parts}`);
+      // 확대 · 이동 — 앱과 미리보기가 같은 taWindow · taZoom · taPan
+      const n = m.n;
+      const w0 = ta.taWindow(n, 130, 0);
+      const zin = ta.taZoom(n, w0, 0.5, 1);
+      const left = ta.taPan(n, w0, 10_000);
+      check('확대 · 이동 — 구간은 데이터 안에서만, 확대해도 20봉 아래로 안 감, 끝에서 멈춤',
+        w0.to === n - 1 && w0.span === 130 && zin.span === 65 && zin.to === n - 1 && left.from === 0 &&
+        ta.taPan(n, w0, -5).offset === 0 && ta.taZoom(n, w0, 0.01).span === ta.TA_MIN_SPAN && ta.taZoom(n, w0, 1000).span === n);
+    }
+    const [page, tpl, build, css] = await Promise.all(['src/app/chart/page.tsx', 'tools/preview/template.html', 'tools/preview/build.mjs', 'src/app/ta.css'].map((f) => readFile(f, 'utf8')));
+    const vr = tpl.slice(tpl.indexOf('  function viewRef() {'), tpl.indexOf('\n  function drawRef()'));
+    check('앱 · 미리보기 같은 성향 고르기 — 방어적이 처음, 주소 ?p= 로 이어짐',
+      ta.TA_DEFAULT_PROFILE === 'defensive' && /aria-label="기법 성향"/.test(page) && /aria-label="기법 성향"/.test(vr) &&
+      /TA_PROFILES\.map/.test(page) && /data-ta-profile="/.test(vr) && /qs\.set\('p', profile\)/.test(page) &&
+      /profile: 'defensive'/.test(tpl) && /if \(d\.taProfile\)/.test(tpl) && /TA_TEXT\.profileText\[profile\]/.test(page) && /TA_TEXT\.profileText\[st\.profile\]/.test(vr) &&
+      /signals: board\.signals/.test(page) && /signals: board\.signals/.test(tpl) &&
+      /mood: data\.mood \?\? null/.test(page) && /mood: d\.mood \|\| null/.test(tpl));
+    check('미리보기 빌드는 시장 쫄탐이 빠지면 멈춤 (조용히 비우지 않음)', /종목 차트에 시장 쫄탐지수가 없습니다/.test(build));
+    check('앱 · 미리보기 같은 확대 · 이동 — ＋ − 단추 · 휠 · 끌기 · 시간 이동 슬라이더 · 최근 봉',
+      /taWindow\(model\.n/.test(page) && /taZoom\(model\.n/.test(page) && /taPan\(model\.n/.test(page) &&
+      /aria-label="차트 확대"/.test(page) && /aria-label="차트 축소"/.test(page) && /addEventListener\('wheel'/.test(page) &&
+      /id="ta-position"/.test(page) && /최근 봉/.test(page) && /onPointerUp=\{onPointerUp\}/.test(page) &&
+      /taWindow\(m\.n/.test(tpl) && /taZoom\(r?m\.n/.test(tpl) && /taPan\(refModel\(rd\)\.n/.test(tpl) &&
+      /data-ta-zoom="in" aria-label="차트 확대"/.test(vr) && /data-ta-zoom="out" aria-label="차트 축소"/.test(vr) &&
+      /addEventListener\('wheel'/.test(tpl) && /id="ta-position"/.test(vr) && /data-ta-latest/.test(vr) && /TA_TEXT\.panHint/.test(page) && /TA_TEXT\.panHint/.test(vr));
+    check('시장 쫄탐을 못 받은 까닭(moodNote)을 앱 · 미리보기가 화면에 적음',
+      /data\.moodNote \? <p className="ta-note" role="status">\{data\.moodNote\}<\/p>/.test(page) &&
+      /d\.moodNote \? '<p class="ta-note" role="status">' \+ esc\(d\.moodNote\)/.test(vr));
+    check('종목 쫄탐 숫자도 크게 (36px 이상)', Number((css.match(/\.ta-tile\[data-k="score"\] \.ta-big \{ font-size: (\d+)px/) ?? [])[1]) >= 36);
   }
 
   const { status: hs, body: health } = await getJson('/api/health');

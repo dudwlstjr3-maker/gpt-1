@@ -66,7 +66,7 @@ export default function MarketRegionPage() {
   // 크립토는 앱에서 뺐다 (2026-11-26). 옛 링크는 미국 화면으로 몰래 바꾸지 않고 홈으로 보낸다.
   const isCrypto = params.region === 'crypto';
   useEffect(() => {
-    if (isKorea) router.replace('/indices');
+    if (isKorea) router.replace('/');
     else if (isCrypto) router.replace('/');
   }, [isKorea, isCrypto, router]);
 
@@ -122,7 +122,7 @@ export default function MarketRegionPage() {
               화살표 글자 자체는 14px 뿐이라 이것이 없으면 누르기 어렵다 —
               자산·심리 상세의 뒤로가기와 같은 모양으로 맞춘다. */}
           <Link
-            href="/indices"
+            href="/"
             aria-label="지수 목록으로"
             className="tap mt-0.5 min-w-[24px] shrink-0 justify-center text-muted"
           >

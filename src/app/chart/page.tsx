@@ -194,6 +194,8 @@ export default function ChartPage() {
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (!view || (e.pointerType === 'mouse' && e.button !== 0)) return;
     drag.current = { id: e.pointerId, x0: e.clientX, w0: view.win, moved: false };
+    // 손가락 · 펜은 처음부터 바뀌지 않는 칸이 붙잡는다 — 다시 그려도 움직임이 끊기지 않게
+    if (e.pointerType !== 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -420,8 +422,12 @@ export default function ChartPage() {
               onPointerCancel={() => { drag.current = null; }}
               onPointerLeave={onPointerLeave}
               onKeyDown={onKey}
-              dangerouslySetInnerHTML={view.chartInner}
-            />
+            >
+              {/* 그림은 .ta-draw 안만 바꾸고, 손가락이 닿는 .ta-touch 는 그대로 둔다 (2026-11-28 "폰에서 차트 이동이 한칸씩밖에 안됌").
+                  끄는 동안 손가락 아래 요소가 다시 그려져 사라지면 iPhone Safari 는 그 뒤 움직임을 페이지에 보내지 않는다 */}
+              <div className="ta-draw" dangerouslySetInnerHTML={view.chartInner} />
+              <div className="ta-touch" aria-hidden="true" />
+            </div>
             <div className="ta-pan">
               <label htmlFor="ta-position">시간 이동</label>
               <input

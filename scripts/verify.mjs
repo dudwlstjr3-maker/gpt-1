@@ -4562,6 +4562,17 @@ async function main() {
       /signals: board\.signals/.test(page) && /signals: board\.signals/.test(tpl) &&
       /mood: data\.mood \?\? null/.test(page) && /mood: d\.mood \|\| null/.test(tpl));
     check('미리보기 빌드는 시장 쫄탐이 빠지면 멈춤 (조용히 비우지 않음)', /종목 차트에 시장 쫄탐지수가 없습니다/.test(build));
+    /*
+     * 2026-11-28 사용자: "폰에서 차트 이동이 한칸씩밖에안됌". 끌 때마다 그림을 통째로 다시 그려 손가락 아래 요소(svg)가
+     * 사라졌고, iPhone Safari 는 그 뒤 움직임을 페이지에 보내지 않았다. 손가락이 닿는 칸(.ta-touch)은 그대로 두고
+     * 그림(.ta-draw) 안만 바꾼다. 손가락 · 펜은 누르는 순간 바뀌지 않는 칸이 붙잡는다(setPointerCapture).
+     */
+    check('끄는 동안 손가락 아래 칸이 사라지지 않음 — 그림만 다시 그리고 닿는 칸은 그대로 (앱 · 미리보기)',
+      /<div className="ta-draw" dangerouslySetInnerHTML=\{view\.chartInner\} \/>\s*<div className="ta-touch" aria-hidden="true" \/>/.test(page) &&
+      /<div class="ta-draw"><\/div><div class="ta-touch" aria-hidden="true"><\/div>/.test(vr) &&
+      /box\.querySelector\('\.ta-draw'\)\.innerHTML = out\.html;/.test(tpl) && !/\n    box\.innerHTML = out\.html;/.test(tpl) &&
+      /if \(e\.pointerType !== 'mouse'\) e\.currentTarget\.setPointerCapture/.test(page) && /e\.pointerType !== 'mouse' && e\.target\.closest\('#ta-chart'\)\.setPointerCapture/.test(tpl) &&
+      /\.ta-touch \{ position: absolute; inset: 0; touch-action: pan-y;/.test(css));
     check('앱 · 미리보기 같은 확대 · 이동 — ＋ − 단추 · 휠 · 끌기 · 시간 이동 슬라이더 · 최근 봉',
       /taWindow\(model\.n/.test(page) && /taZoom\(model\.n/.test(page) && /taPan\(model\.n/.test(page) &&
       /aria-label="차트 확대"/.test(page) && /aria-label="차트 축소"/.test(page) && /addEventListener\('wheel'/.test(page) &&

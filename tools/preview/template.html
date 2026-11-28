@@ -3398,7 +3398,8 @@ __DESK_CSS__
       '<div class="ta-pan"><button type="button" data-ta-zoom="out" aria-label="차트 축소">−</button><button type="button" data-ta-zoom="in" aria-label="차트 확대">＋</button>' +
         '<small>' + esc(TA_TEXT.panHint) + '</small></div>' +
       '<div class="ta-read" aria-live="polite">' + taQuoteHtml(m, shown, price, stamp) + '</div>' +
-      '<div class="ta-chart" id="ta-chart" tabindex="0" aria-label="차트 — 눌러서 봉을 짚습니다. 왼쪽 · 오른쪽 화살표로 옮깁니다."></div>' +
+      /* 그림은 .ta-draw 안만 바꾸고 손가락이 닿는 .ta-touch 는 그대로 — 앱과 같다 ("폰에서 차트 이동이 한칸씩밖에 안됌") */
+      '<div class="ta-chart" id="ta-chart" tabindex="0" aria-label="차트 — 눌러서 봉을 짚습니다. 왼쪽 · 오른쪽 화살표로 옮깁니다."><div class="ta-draw"></div><div class="ta-touch" aria-hidden="true"></div></div>' +
       '<div class="ta-pan"><label for="ta-position">시간 이동</label>' +
         '<input id="ta-position" type="range" min="0" max="' + w.maxOffset + '" step="1" value="' + (w.maxOffset - w.offset) + '"' + (w.maxOffset === 0 ? ' disabled' : '') +
         ' aria-valuetext="' + esc(stamp(m.t[w.from])) + '부터">' +
@@ -3421,7 +3422,7 @@ __DESK_CSS__
       signals: board.signals, profileText: TA_PROFILE_TEXT[state.ref.profile],
       date: taAxisDate(d.tf, w.to - w.from + 1, d.market), title: d.name + ' ' + taBarUnit(d.tf),
     });
-    box.innerHTML = out.html;
+    box.querySelector('.ta-draw').innerHTML = out.html;
     refLayout = out.layout;
     if (state.ref.cursor !== null) refCross(state.ref.cursor, false);
   }
@@ -5596,6 +5597,8 @@ __DESK_CSS__
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const rd = refData();
     refDrag = { id: e.pointerId, x0: e.clientX, w0: refWindow(rd, refModel(rd)), moved: false };
+    // 손가락 · 펜은 처음부터 바뀌지 않는 칸이 붙잡는다 — 다시 그려도 움직임이 끊기지 않게
+    if (e.pointerType !== 'mouse' && e.target.closest('#ta-chart').setPointerCapture) e.target.closest('#ta-chart').setPointerCapture(e.pointerId);
   });
   document.addEventListener('pointermove', (e) => {
     if (refDrag && refDrag.id === e.pointerId && refLayout) {
@@ -5619,7 +5622,8 @@ __DESK_CSS__
   document.addEventListener('pointercancel', () => { refDrag = null; });
   /* 휠로 확대 · 축소 — 차트 위에서만, 가리킨 봉이 그 자리에 머문다 */
   document.addEventListener('wheel', (e) => {
-    const svg = e.target.closest && e.target.closest('#ta-chart svg');
+    const chartBox = e.target.closest && e.target.closest('#ta-chart');
+    const svg = chartBox && chartBox.querySelector('svg');
     if (!svg || !refLayout) return;
     const delta = e.deltaY || e.deltaX;
     if (!delta) return;

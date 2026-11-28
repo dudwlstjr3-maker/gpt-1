@@ -204,3 +204,6 @@ button.ta-mood { width: 100%; border: 0; font: inherit; text-align: left; cursor
 .ta-pan button:disabled { opacity: .45; cursor: default; }
 .ta-pan button:focus-visible, .ta-pan input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ta-chart svg { user-select: none; }
+/* 손가락이 닿는 칸 — 그림 위에 투명하게 깔고 다시 그리지 않는다 (2026-11-28 "폰에서 차트 이동이 한칸씩밖에 안됌").
+   그림(.ta-draw)만 바꿔 그린다. 손가락 아래 요소가 사라지면 iPhone Safari 가 그 뒤 움직임을 페이지에 보내지 않았다 */
+.ta-touch { position: absolute; inset: 0; touch-action: pan-y; cursor: crosshair; }

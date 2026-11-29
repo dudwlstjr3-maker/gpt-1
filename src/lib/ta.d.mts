@@ -161,6 +161,9 @@ export function taReadout(m: TaModel, i: number, fmt?: (x: number) => string): s
 export const TA_RANGES: Record<TaTf, [string, string, number][]>;
 export const TA_DEFAULT_RANGE: Record<TaTf, string>;
 export const TA_DEFAULT_SPAN: number;
+export const TA_KEEP: Record<TaTf, number>;
+export const TA_KEEP_DAILY_FOR_4H: number;
+export const TA_DEMO_4H_DAYS: number;
 export const TA_TEXT: {
   title: string;
   lede: string;

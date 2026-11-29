@@ -1005,6 +1005,15 @@ export const TA_RANGES = {
 };
 export const TA_DEFAULT_RANGE = { '1d': '6m', '4h': '3m' };
 
+/**
+ * 보내는 봉 수 (2026-11-28 사용자: "왜 1년치 데이터 밖에 없어") — 일봉 10년, 4시간봉 2년(Yahoo 1시간봉 한도 730일).
+ * 4시간봉의 1년선에는 그 앞 1년이 더 있어야 해 일봉 3년치(TA_KEEP_DAILY_FOR_4H)를 함께 보낸다. LIVE · DEMO 같은 길이.
+ */
+export const TA_KEEP = { '1d': 2600, '4h': 1100 };
+export const TA_KEEP_DAILY_FOR_4H = 800;
+/** DEMO 4시간봉을 지을 일봉 수 — 2년 */
+export const TA_DEMO_4H_DAYS = 504;
+
 /** 처음 보이는 봉 수 — GPT 시안과 같게 90봉. 기간 단추 대신 확대 · 이동으로 바꾼다 (2026-11-28) */
 export const TA_DEFAULT_SPAN = 90;
 

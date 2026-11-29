@@ -16,6 +16,7 @@ import { SeriesUnavailableError } from '@/server/http';
 import { YAHOO_SYMBOL } from '@/server/adapters/live/providers/yahoo';
 import { taAsset, taAssets } from '@/lib/taAssets';
 import { taParseCode } from '@/lib/ta.mjs';
+import { listingName } from '@/server/listings';
 import { trimMood, usMoodSeries } from '@/server/fng/moodSeries';
 import type { TaBarsResult, TaTf } from '@/types';
 
@@ -67,6 +68,9 @@ export async function GET(req: NextRequest) {
   try {
     const key = `${adapter.mode}:ta:${assetId ?? `code:${code}`}:${tf}`;
     const result = await swr(key, () => adapter.getBars({ assetId, code, tf }, ctx), { ttlMs: 120_000 });
+    // 목록 밖 코드는 상장 종목 목록의 이름으로 — Yahoo 는 한국 종목도 영어 이름을 준다 (2026-11-28)
+    const listed = code ? listingName(code) : null;
+    const value = listed ? { ...result.value, name: listed } : result.value;
     // 종목 쫄탐의 재료 — 같은 어댑터의 미국 쫄탐지수. 못 받아도 봉은 보여 주고, 점수만 내지 않는다
     let mood: TaBarsResult['mood'] = null;
     let moodNote: string | null = null;
@@ -80,7 +84,7 @@ export async function GET(req: NextRequest) {
           timer = setTimeout(() => reject(new Error('timeout')), MOOD_WAIT_MS);
         }),
       ]);
-      mood = trimMood(series, result.value.bars[0]?.t ?? 0);
+      mood = trimMood(series, value.bars[0]?.t ?? 0);
     } catch (e) {
       moodNote = e instanceof Error && e.message === 'timeout'
         ? '시장 쫄탐지수를 아직 모으는 중이라 이번에는 종목 쫄탐을 내지 못했습니다. 잠시 뒤 다시 열어 주세요.'
@@ -88,7 +92,7 @@ export async function GET(req: NextRequest) {
     } finally {
       clearTimeout(timer);
     }
-    const body: TaBarsResult = { ...result.value, mood, moodNote };
+    const body: TaBarsResult = { ...value, mood, moodNote };
     return NextResponse.json(body, { headers: { 'cache-control': 'no-store' } });
   } catch (e) {
     if (e instanceof SeriesUnavailableError) {

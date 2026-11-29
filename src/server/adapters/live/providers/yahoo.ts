@@ -41,6 +41,13 @@ import type { SeriesPoint } from '@/types';
 
 const DEFAULT_BASE = 'https://query1.finance.yahoo.com';
 
+/**
+ * 누가 묻는지 밝힌다 (2026-11-29). Yahoo 는 User-Agent 머리가 아예 없으면 429 'Too Many Requests'(JSON 아님)를 돌려준다 —
+ * 클라우드 컨테이너에서 6가지 요청 모두 그랬고, 머리가 있으면 모두 200 이었다(src/data/listings/yahoo-check.md).
+ * 실행 환경의 fetch 가 기본값을 붙이는지에 기대지 않고 직접 적는다. 브라우저인 척하지 않는다.
+ */
+const YAHOO_HEADERS = { 'user-agent': 'Mozilla/5.0 (compatible; jjoltam-ilbo/1.0)' };
+
 export interface YahooConfig {
   base: string;
 }
@@ -162,7 +169,7 @@ export async function fetchQuote(cfg: YahooConfig, id: string): Promise<YahooQuo
   const url =
     `${cfg.base}/v8/finance/chart/${encodeURIComponent(symbol)}` +
     `?range=2mo&interval=1d&includePrePost=false`;
-  const raw = await fetchJson<ChartResponse>(url);
+  const raw = await fetchJson<ChartResponse>(url, { headers: YAHOO_HEADERS });
 
   const result = raw.chart?.result?.[0];
   if (!result) return null;
@@ -220,7 +227,7 @@ export async function fetchDailySeries(cfg: YahooConfig, id: string, days: numbe
     : days <= 3800 ? '10y' : 'max';
 
   const url = `${cfg.base}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`;
-  const raw = await fetchJson<ChartResponse>(url);
+  const raw = await fetchJson<ChartResponse>(url, { headers: YAHOO_HEADERS });
 
   const result = raw.chart?.result?.[0];
   if (!result) return [];
@@ -278,16 +285,17 @@ export interface YahooBars {
 
 /**
  * 시가 · 고가 · 저가 · 종가 · 거래량.
- *   '1d' — 일봉 5년 (1년선을 그리려면 앞에 1년이 더 있어야 한다)
- *   '1h' — 1시간봉 1년 (4시간봉으로 묶는다. Yahoo 는 1시간봉을 최근 730일까지만 준다)
+ *   '1d' — 일봉 10년 (2026-11-28 사용자: "왜 1년치 데이터 밖에 없어" — 5년에서 늘림. 1년선을 그리려면 앞에 1년이 더 있어야 한다)
+ *   '1h' — 1시간봉 2년 (4시간봉으로 묶는다. Yahoo 는 1시간봉을 최근 730일까지만 준다 — 그 끝까지)
+ * range 를 따로 주면 그것으로(2년을 못 받으면 1년으로 다시 묻는 데 쓴다).
  * 시가 · 고가 · 저가 · 종가 중 하나라도 빠진 봉은 버린다 — 메우지 않는다. 거래량만 빠지면 null 로 둔다.
  */
-export async function fetchBars(cfg: YahooConfig, symbol: string, interval: '1d' | '1h'): Promise<YahooBars | null> {
-  const range = interval === '1d' ? '5y' : '1y';
+export async function fetchBars(cfg: YahooConfig, symbol: string, interval: '1d' | '1h', rangeOverride?: string): Promise<YahooBars | null> {
+  const range = rangeOverride ?? (interval === '1d' ? '10y' : '2y');
   const url =
     `${cfg.base}/v8/finance/chart/${encodeURIComponent(symbol)}` +
     `?range=${range}&interval=${interval}&includePrePost=false`;
-  const raw = await fetchJson<BarResponse>(url);
+  const raw = await fetchJson<BarResponse>(url, { headers: YAHOO_HEADERS });
   const result = raw.chart?.result?.[0];
   if (!result) return null;
   const meta = result.meta ?? {};

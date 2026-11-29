@@ -38,6 +38,7 @@ import type {
 import type { EngineInput } from '@/server/fng/engine';
 import { SeriesUnavailableError } from '@/server/http';
 import { taAsset } from '@/lib/taAssets';
+import { TA_KEEP, TA_KEEP_DAILY_FOR_4H, TA_DEMO_4H_DAYS } from '@/lib/ta.mjs';
 import { demoDailyBars, demoFourHourBars } from './bars';
 import { COMPONENTS } from '@/server/fng/definitions';
 import type { RegimeSeriesPoint } from '@/lib/regimeRules.d.mts';
@@ -1649,11 +1650,12 @@ export class DemoAdapter implements MarketAdapter {
     const ref = seriesFor(world, item);
     if (!ref) throw new SeriesUnavailableError(`${item.name} 의 DEMO 시계열이 없습니다.`);
     const market = item.market as 'us' | 'kr';
-    const keep = 800;
+    // LIVE 와 같은 길이 — 일봉 10년, 4시간봉 2년, 4시간봉의 1년선용 일봉 3년 (2026-11-28 "왜 1년치 데이터 밖에 없어")
+    const keep = TA_KEEP['1d'];
     const dates = ref.dates.slice(-keep);
     const closes = ref.values.slice(-keep).map((v) => round(v, item.precision));
     const daily = demoDailyBars(item.id, dates, closes, item.precision);
-    const bars = req.tf === '1d' ? daily : demoFourHourBars(item.id, daily.slice(-300), market, item.precision);
+    const bars = req.tf === '1d' ? daily : demoFourHourBars(item.id, daily.slice(-TA_DEMO_4H_DAYS), market, item.precision);
     return {
       name: item.name,
       code: item.symbol,
@@ -1663,7 +1665,7 @@ export class DemoAdapter implements MarketAdapter {
       precision: item.precision,
       tf: req.tf,
       bars,
-      daily: req.tf === '4h' ? daily.map((b) => ({ t: b.t, c: b.c })) : null,
+      daily: req.tf === '4h' ? daily.slice(-TA_KEEP_DAILY_FOR_4H).map((b) => ({ t: b.t, c: b.c })) : null,
       gmtoffset: market === 'us' ? -5 * 3600 : 9 * 3600,
       source: { name: 'DEMO (지어낸 값)', delayMinutes: null, terms: '실제 시세가 아닙니다. 화면을 미리 보는 용도입니다.' },
       mode: 'DEMO',

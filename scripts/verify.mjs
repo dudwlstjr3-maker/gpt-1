@@ -4402,6 +4402,49 @@ async function main() {
       homeH.includes('본 서비스는 정보 제공 목적이며 투자 조언이 아닙니다'));
   }
 
+  /* ---------------- 8-49. 상장 종목 찾기 · 차트 기간 (2026-11-29) ---------------- */
+  console.log('\n[8-49] 상장 종목 찾기 · 차트 기간 — 일봉 10년 · 4시간봉 2년');
+  {
+    /*
+     * 사용자: "왜 1년치 데이터 밖에 없어, 그리고 종목들도 다 넣어줘" → '상장 종목 전부'.
+     * 미국은 NASDAQ Trader 종목 목록 전부(주식 · ETF), 한국은 아직 카탈로그 + 6자리 코드(KRX 가 자동 내려받기를 막아 정식 경로를 기다림).
+     * 목록은 서버에서 찾아 앞의 8개만 준다. 시세는 담지 않는다.
+     */
+    const rd = (f) => readFile(f, 'utf8');
+    const ask = async (q) => (await getJson(`/api/ta/search?q=${encodeURIComponent(q)}`)).body;
+    const apple = await ask('apple');
+    const coca = await ask('coca');
+    const sam = await ask('삼성');
+    check('미국 상장 종목 전체가 목록에 있음 (1만 줄 넘게)', (apple.counts?.us ?? 0) >= 10000, `${apple.counts?.us}`);
+    check("카탈로그 종목은 영어 이름으로도 찾고 한글 이름으로 보여 줌 ('apple' → 애플)",
+      apple.hits?.[0]?.id === 'aapl' && apple.hits[0].name === '애플' && apple.hits.filter((h) => h.code === 'AAPL').length === 1);
+    check("목록 종목은 코드로 고름 ('coca' → Coca-Cola · KO)", coca.hits?.some((h) => h.code === 'KO' && h.id === null && /Coca-Cola/.test(h.name) && /뉴욕 · KO/.test(h.sub)));
+    check('한국은 카탈로그 이름 · 초성으로 (삼성 → 삼성전자)', sam.hits?.[0]?.id === 'samsung');
+    check('한 번에 8개까지 · 시세 값은 담지 않음', [apple, coca, sam].every((b) => b.hits.length <= 8 && b.hits.every((h) => Object.keys(h).sort().join() === 'code,id,market,name,sub')));
+    const { taSuggestHtml } = await import('../src/lib/taChart.mjs');
+    const sug = taSuggestHtml([{ id: 'aapl', name: '애플', code: 'AAPL', sub: 'AAPL' }, { id: null, name: 'Coca-Cola', code: 'KO', sub: '뉴욕 · KO' }], null);
+    check('추천 목록 — 카탈로그는 data-ta-pick, 목록 종목은 data-ta-code', /data-ta-pick="aapl"/.test(sug) && /data-ta-code="KO"><b>Coca-Cola<\/b><span>뉴욕 · KO<\/span>/.test(sug));
+    const [page, route, listings, readme, yahoo, live, demoA] = await Promise.all(['src/app/chart/page.tsx', 'src/app/api/ta/route.ts', 'src/server/listings.ts',
+      'src/data/listings/README.md', 'src/server/adapters/live/providers/yahoo.ts', 'src/server/adapters/live/index.ts', 'src/server/adapters/demo/index.ts'].map(rd));
+    check('차트 화면이 서버 찾기를 씀 (입력이 멈추면) · 목록 종목은 코드로 연다',
+      /fetch\(`\/api\/ta\/search\?q=\$\{encodeURIComponent\(t\)\}`/.test(page) && /hits\[0\]\.id \? \{ a: hits\[0\]\.id, code: null \} : \{ a: null, code: hits\[0\]\.code \}/.test(page));
+    check('목록 밖 코드는 목록 이름으로 (Yahoo 영어 이름 대신)', /const listed = code \? listingName\(code\) : null;/.test(route));
+    check('목록 출처 · 받은 날 · 다시 만드는 법을 밝힘', /nasdaqtrader\.com\/dynamic\/SymDir\/nasdaqlisted\.txt/.test(readme) && /build-listings\.mjs/.test(readme) && existsSync('scripts/build-listings.mjs') &&
+      /KRX KIND 가 자동 내려받기를 막아/.test(listings));
+    // 기간 — LIVE 와 DEMO 가 같은 길이
+    const ta = await import('../src/lib/ta.mjs');
+    const d1 = (await getJson('/api/ta?a=spx&tf=1d')).body;
+    const d4 = (await getJson('/api/ta?a=spx&tf=4h')).body;
+    const days = (b) => (b.bars.at(-1).t - b.bars[0].t) / 86_400_000;
+    check('일봉은 10년 (2,600봉)', ta.TA_KEEP['1d'] === 2600 && d1.bars.length === 2600 && days(d1) > 3600, `${d1.bars.length}봉 · ${Math.round(days(d1))}일`);
+    check('4시간봉은 2년 · 1년선용 일봉 3년', ta.TA_KEEP['4h'] === 1100 && days(d4) > 700 && d4.daily.length === ta.TA_KEEP_DAILY_FOR_4H, `${d4.bars.length}봉 · ${Math.round(days(d4))}일 · 일봉 ${d4.daily.length}`);
+    check("LIVE — Yahoo 일봉 '10y' · 1시간봉 '2y', 못 받으면 '1y' 로 한 번 더, DEMO 도 같은 상수",
+      /range = rangeOverride \?\? \(interval === '1d' \? '10y' : '2y'\)/.test(yahoo) && (live.match(/fetchBars\(cfg, sym, interval, '1y'\)/g) ?? []).length === 2 &&
+      /const keep = TA_KEEP\[req\.tf\];/.test(live) && /const keep = TA_KEEP\['1d'\];/.test(demoA) && /daily\.slice\(-TA_DEMO_4H_DAYS\)/.test(demoA));
+    check('Yahoo 에 누가 묻는지 밝힘 — 머리가 없으면 429 (브라우저인 척하지 않음)',
+      (yahoo.match(/fetchJson<(?:Chart|Bar)Response>\(url, \{ headers: YAHOO_HEADERS \}\)/g) ?? []).length === 3 && /'user-agent': 'Mozilla\/5\.0 \(compatible; jjoltam-ilbo\/1\.0\)'/.test(yahoo));
+  }
+
   console.log('\n[8-47] 종목 쫄탐 — 시장 쫄탐지수 + 1년선 · OBV 를 모은 0~100 · 방어적 / 공격적 · 신호 줄 · 확대 / 이동');
   {
     /*

@@ -317,8 +317,10 @@ export function taStamp(tf, market) {
  * 단추마다 data-ta-pick(목록 id) 또는 data-ta-code(코드).
  */
 export function taSuggestHtml(list, code) {
-  const items = list.map((a) =>
-    `<li><button type="button" data-ta-pick="${esc(a.id)}"><b>${esc(a.name)}</b><span>${esc(a.code ?? '')}</span></button></li>`);
+  // 카탈로그 항목은 id 로, 상장 종목 전체 목록(2026-11-28)에서 온 것은 id 없이 code 로 고른다
+  const items = list.map((a) => a.id
+    ? `<li><button type="button" data-ta-pick="${esc(a.id)}"><b>${esc(a.name)}</b><span>${esc(a.sub ?? a.code ?? '')}</span></button></li>`
+    : `<li><button type="button" data-ta-code="${esc(a.code)}"><b>${esc(a.name)}</b><span>${esc(a.sub ?? a.code)}</span></button></li>`);
   if (code) items.push(`<li><button type="button" data-ta-code="${esc(code)}"><b>코드 ${esc(code)} 로 찾기</b><span>목록에 없는 종목</span></button></li>`);
   return items.length ? `<ul class="ta-sug" role="list">${items.join('')}</ul>` : '';
 }

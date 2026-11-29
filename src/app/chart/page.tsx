@@ -64,6 +64,8 @@ export default function ChartPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState('');
+  // 상장 종목 전체에서 찾은 것 (2026-11-28 "종목들도 다 넣어줘") — 서버가 찾아 앞의 몇 개만 준다(/api/ta/search)
+  const [remote, setRemote] = useState<{ q: string; hits: { id: string | null; name: string; code: string; sub: string }[] }>({ q: '', hits: [] });
   const [searchError, setSearchError] = useState<string | null>(null);
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -274,8 +276,22 @@ export default function ChartPage() {
     else if (e.key === 'Escape') moveCross(null);
   };
 
-  // 찾기 — 목록에서 맞는 것, 목록에 없으면 코드로
-  const hits = taSearch(q, list);
+  // 찾기 — 자주 쓰는 목록에서 바로, 상장 종목 전체는 서버에서 조금 뒤에(입력이 멈추면). 둘 다 없으면 코드로
+  useEffect(() => {
+    const t = q.trim();
+    if (!t) return;
+    const ctl = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetch(`/api/ta/search?q=${encodeURIComponent(t)}`, { signal: ctl.signal })
+        .then((r) => (r.ok ? r.json() : { hits: [] }))
+        .then((b) => setRemote({ q: t, hits: Array.isArray(b?.hits) ? b.hits : [] }))
+        .catch(() => {});
+    }, 200);
+    return () => { window.clearTimeout(timer); ctl.abort(); };
+  }, [q]);
+  const local = taSearch(q, list);
+  const more = remote.q === q.trim() ? remote.hits.filter((h) => !local.some((l) => l.code.toUpperCase() === h.code.toUpperCase())) : [];
+  const hits = [...local.map((h) => ({ ...h, sub: h.code })), ...more].slice(0, 8);
   const parsed = taParseCode(q);
   const codeOpt = parsed && !hits.some((h) => h.code.toUpperCase() === parsed.code) ? parsed.code : null;
 
@@ -286,7 +302,7 @@ export default function ChartPage() {
   };
   const onSearch = (e: FormEvent) => {
     e.preventDefault();
-    if (hits[0]) pick({ a: hits[0].id, code: null });
+    if (hits[0]) pick(hits[0].id ? { a: hits[0].id, code: null } : { a: null, code: hits[0].code });
     else if (codeOpt) pick({ a: null, code: codeOpt });
     else setSearchError('찾는 종목이 없습니다. 미국은 TSLA, 한국은 005930 처럼 코드로도 찾을 수 있습니다.');
   };

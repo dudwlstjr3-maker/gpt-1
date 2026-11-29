@@ -46,7 +46,7 @@ export function taXOf(layout: TaLayout, i: number): number;
 export function taPrice(precision: number): (v: number | null | undefined) => string;
 export function taAxisDate(tf: '1d' | '4h', spanBars: number, market: 'us' | 'kr'): (t: number) => string;
 export function taStamp(tf: '1d' | '4h', market: 'us' | 'kr'): (t: number) => string;
-export function taSuggestHtml(list: { id: string; name: string; code?: string | null }[], code: string | null): string;
+export function taSuggestHtml(list: { id: string | null; name: string; code?: string | null; sub?: string }[], code: string | null): string;
 export function taQuickHtml(items: { id: string; name: string }[], current: string | null): string;
 export function taBoardHtml(board: TaBoardData): string;
 export function taCrossSvg(m: TaModel, layout: TaLayout, i: number): string;

@@ -37,11 +37,13 @@ export interface TaModel {
   rsi: (number | null)[];
   div: TaDivergence[];
   obv: TaObv;
-  /** 종목 쫄탐 — 0 공포 ~ 100 탐욕. used 는 쓴 재료 수(2~3), parts 는 재료별 값(0~100) */
+  /** 봉마다 그때 이미 나와 있던 시장(미국) 쫄탐지수 — 점수에 넣지 않고 ▲ ▼ 꼬리표에만 */
+  mood: (number | null)[];
+  /** 종목 쫄탐 — 0 공포 ~ 100 탐욕, 그 종목 차트만. used 는 있는 재료 수(0~2, 2 일 때만 점수), parts 는 재료별 값(0~100) */
   score: {
     v: (number | null)[];
     used: number[];
-    parts: { mood: (number | null)[]; gap: (number | null)[]; obv: (number | null)[] };
+    parts: { gap: (number | null)[]; obv: (number | null)[] };
   };
 }
 
@@ -66,7 +68,12 @@ export const TA_MA: number[];
 export const TA_TREND_DAYS: number;
 export const TA_DIV: { left: number; right: number; min: number; max: number };
 export const TA_RECENT: number;
-export const TA_SCORE_W: { mood: number; gap: number; obv: number };
+export const TA_SCORE_W: { gap: number; obv: number };
+export const TA_MOOD_LOW: number;
+export const TA_MOOD_HIGH: number;
+export type TaMoodTagKey = 'with' | 'against' | 'mid' | 'none';
+export function taMoodTag(side: TaDir, v: number | null | undefined): { key: TaMoodTagKey; text: string };
+export function taMoodZone(v: number | null | undefined): '공포' | '탐욕' | '중간' | null;
 export const TA_SCORE_LOW: number;
 export const TA_SCORE_HIGH: number;
 export const TA_PCT_WIN: number;
@@ -83,7 +90,6 @@ export interface TaMood {
 export function moodForBars(bars: ReadonlyArray<{ t: number }>, mood: TaMood | null, sameDay?: boolean, gmtoffsetSec?: number): (number | null)[];
 export function pctRank(values: ReadonlyArray<number | null>, win?: number, min?: number): (number | null)[];
 export function taScore(parts: {
-  mood: ReadonlyArray<number | null> | null;
   gap?: ReadonlyArray<number | null> | null;
   obv?: ReadonlyArray<number | null> | null;
 }): { v: (number | null)[]; used: number[] };
@@ -109,6 +115,9 @@ export interface TaSignal {
   strong: boolean;
   score: number | null;
   rsi: number | null;
+  /** 표시 봉의 시장 쫄탐지수 */
+  mood: number | null;
+  tag: TaMoodTagKey;
 }
 export function taSignals(m: TaModel, profile?: TaProfile): {
   list: TaSignal[];
@@ -190,7 +199,7 @@ export interface TaTechEvent {
   rsi: number;
 }
 export interface TaTechNow {
-  head: { side: TaDir | null; text: string; strong: boolean };
+  head: { side: TaDir | null; text: string; strong: boolean; tag?: TaMoodTagKey };
   sub: string;
   rows: TaRow[];
   last: TaSignal | null;
@@ -221,7 +230,7 @@ export interface TaBoardData {
   /** 차트에 세로 점선으로 표시할 가장 최근 기법 조건 */
   mark: { i: number; side: TaDir } | null;
   /** 고른 성향으로 표시할 봉 전부 — 차트의 ▲ ▼ */
-  signals: { i: number; side: TaDir; strong: boolean }[];
+  signals: { i: number; side: TaDir; strong: boolean; tag: TaMoodTagKey }[];
   profile: TaProfile;
 }
 export function taBoard(m: TaModel, i?: number, profile?: TaProfile): TaBoardData;
@@ -229,7 +238,7 @@ export interface TaNowLines {
   score: number | null;
   zone: string | null;
   parts: string;
-  head: { side: TaDir | null; text: string; strong: boolean };
+  head: { side: TaDir | null; text: string; strong: boolean; tag?: TaMoodTagKey };
   sub: string;
 }
 export function taNowLines(m: TaModel, profile?: TaProfile): TaNowLines;

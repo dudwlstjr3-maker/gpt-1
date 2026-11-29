@@ -266,23 +266,24 @@ export function trendForBars(bars, daily, n = TA_TREND_DAYS, gmtoffsetSec = 0) {
 /* ------------------------------ 종목 쫄탐 (2026-11-28) ------------------------------ */
 
 /*
- * 종목 쫄탐 — 종목마다, 봉마다 내는 0~100 종합 점수.
- * 2026-11-28 사용자: 쫄탐지수와 보조지표 4가지를 모두 고려해 "지수를 다시 짜기" → 종목별 종합 점수로.
- *   0 = 극단적 공포(바닥 쪽) · 100 = 극단적 탐욕(과열 쪽). 홈의 미국 쫄탐지수는 그대로 두고 재료 하나로 쓴다.
- *   재료와 비중: 시장 쫄탐지수 50 · 1년선 괴리 25 · OBV 오실레이터 25
- *     (처음에는 RSI 30 을 넣었는데 점수가 RSI 와 거의 같이 움직였다(상관 0.77~0.94) — 사용자 결정으로 뺐다.
- *      RSI 는 따로 보는 조건이라, 넣으면 방어적의 '둘 다' 가 같은 것을 두 번 보는 셈이었다)
- *     - 시장 쫄탐지수 — 미국 쫄탐지수 그대로. 한국은 쫄탐지수를 내지 않아 한국 종목도 미국 것을 쓴다.
- *       그 봉이 끝날 때 이미 나와 있던 값만 쓴다(미국 일봉은 같은 날, 그 밖에는 전날까지).
- *     - 1년선 괴리 · OBV 오실레이터 — 지난 252봉 안에서 지금 값의 백분위(가장 낮으면 0, 가장 높으면 100).
- *       OBV 는 그 봉까지의 거래량만으로 낸다 — 뒤에 거래량이 빠진 봉이 생겨도 앞 점수가 바뀌지 않는다.
+ * 종목 쫄탐 — 종목마다, 봉마다 내는 0~100 점수. 그 종목 차트만으로 낸다.
+ *   0 = 공포 쪽(바닥 쪽) · 100 = 탐욕 쪽(과열 쪽).
+ *   재료와 비중: 1년선 괴리 50 · OBV 오실레이터 50 — 지난 252봉 안에서 지금 값의 백분위(가장 낮으면 0, 가장 높으면 100).
+ *     OBV 는 그 봉까지의 거래량만으로 낸다 — 뒤에 거래량이 빠진 봉이 생겨도 앞 점수가 바뀌지 않는다.
+ *   둘 다 있어야 낸다 — 하나뿐이면 비중이 50% 라 70% 문턱(AGENTS.md 3절)에 못 미친다. 0 으로 채우지 않는다.
  *   RSI · 다이버전스 · 슈퍼트렌드는 점수에 넣지 않고 표시 조건(taSignals)에 쓴다.
- *   시장 쫄탐이 없거나, 1년선 · OBV 가 둘 다 없으면 점수를 내지 않는다 — 0 으로 채우지 않는다.
- *   1년선 · OBV 중 하나만 있으면 그 둘의 비중을 남은 하나에 몰아 내고, 몇 개로 냈는지 함께 돌려준다.
+ *
+ * 처음(2026-11-28)에는 시장 쫄탐지수 50 · 1년선 25 · OBV 25 로 섞었다(RSI 는 점수와 너무 같이 움직여 같은 날 뺐다).
+ * 2026-11-29 사용자: "쫄탐지수는 … 주식 시장 경제흐름에 대한 지수이고, 나머지는 차트에 대해 분석하는 지수라 조합을 어떻게 해야 하는지"
+ *   → '역할 나누기'. 시장 쫄탐은 모든 종목에 같은 값이라 점수의 절반이 종목끼리 같았다. 이제 점수에서 빼고,
+ *   ▲ ▼ 가 '시장도 같은 쪽인가' 만 덧붙인다(taMoodTag — 시장도 공포 · 시장은 탐욕).
  */
-export const TA_SCORE_W = { mood: 50, gap: 25, obv: 25 };
+export const TA_SCORE_W = { gap: 50, obv: 50 };
 export const TA_SCORE_LOW = 20;
 export const TA_SCORE_HIGH = 80;
+/** 시장 쫄탐지수 — 이 아래면 '공포', 이 위면 '탐욕' 으로 ▲ ▼ 에 덧붙인다 */
+export const TA_MOOD_LOW = 20;
+export const TA_MOOD_HIGH = 80;
 /** 백분위를 재는 창 · 최소 표본 */
 export const TA_PCT_WIN = 252;
 export const TA_PCT_MIN = 60;
@@ -338,29 +339,41 @@ export function pctRank(values, win = TA_PCT_WIN, min = TA_PCT_MIN) {
   return out;
 }
 
-/** 재료 세 줄 → 점수. { v: 점수[], used: 쓴 재료 수[] } */
+/** 재료 두 줄(1년선 괴리 · OBV 백분위) → 점수. 둘 다 있는 봉만. { v: 점수[], used: 쓴 재료 수[] } */
 export function taScore(parts) {
-  const n = Math.max(parts.mood?.length ?? 0, parts.gap?.length ?? 0, parts.obv?.length ?? 0);
+  const n = Math.max(parts.gap?.length ?? 0, parts.obv?.length ?? 0);
   const v = new Array(n).fill(null);
   const used = new Array(n).fill(0);
   const W = TA_SCORE_W;
   for (let i = 0; i < n; i += 1) {
-    const md = parts.mood?.[i];
-    if (!fin(md)) continue;
-    let sum = md * W.mood;
-    let w = W.mood;
-    let u = 1;
-    for (const k of ['gap', 'obv']) {
-      const x = parts[k]?.[i];
-      if (fin(x)) { sum += x * W[k]; w += W[k]; u += 1; }
-    }
-    if (u < 2) continue;
-    // 1년선 · OBV 중 하나만 있으면 둘의 비중을 남은 하나에 — 시장 50 : 그 하나 50
-    const one = fin(parts.gap?.[i]) ? parts.gap[i] : parts.obv[i];
-    v[i] = u === 3 ? sum / w : (md * W.mood + one * (W.gap + W.obv)) / (W.mood + W.gap + W.obv);
-    used[i] = u;
+    const g = parts.gap?.[i];
+    const o = parts.obv?.[i];
+    used[i] = (fin(g) ? 1 : 0) + (fin(o) ? 1 : 0);
+    if (used[i] === 2) v[i] = (g * W.gap + o * W.obv) / (W.gap + W.obv);
   }
   return { v, used };
+}
+
+/**
+ * 시장 쫄탐 꼬리표 — 차트 조건(▲ ▼)이 시장과 같은 쪽인가 (2026-11-29 '역할 나누기').
+ *   상승 쪽 ▲: 시장 20 이하면 'with'(시장도 공포), 80 이상이면 'against'(시장은 탐욕)
+ *   하락 쪽 ▼: 시장 80 이상이면 'with'(시장도 탐욕), 20 이하면 'against'(시장은 공포)
+ *   그 사이는 'mid', 값이 없으면 'none' — 0 으로 보지 않는다.
+ * 조건을 만들지도 지우지도 않는다. 차트에서 진하기(같은 쪽 진하게 · 반대 쪽 옅게)와 글로만 보인다.
+ */
+export function taMoodTag(side, v) {
+  if (!fin(v)) return { key: 'none', text: '시장 쫄탐 없음' };
+  const fear = v <= TA_MOOD_LOW;
+  const greed = v >= TA_MOOD_HIGH;
+  if (side === 'up' ? fear : greed) return { key: 'with', text: fear ? '시장도 공포' : '시장도 탐욕' };
+  if (side === 'up' ? greed : fear) return { key: 'against', text: greed ? '시장은 탐욕' : '시장은 공포' };
+  return { key: 'mid', text: '시장 중간' };
+}
+
+/** 시장 쫄탐 구간 — 공포(20 이하) · 탐욕(80 이상) · 중간 */
+export function taMoodZone(v) {
+  if (!fin(v)) return null;
+  return v <= TA_MOOD_LOW ? '공포' : v >= TA_MOOD_HIGH ? '탐욕' : '중간';
 }
 
 /**
@@ -437,7 +450,7 @@ export function taParseCode(raw) {
 /**
  * 화면이 쓰는 모든 값을 한 번에.
  * input: { tf: '1d' | '4h', bars: [{t,o,h,l,c,v}], daily?: [{t,c}], gmtoffset?: 초,
- *          market?: 'us' | 'kr', mood?: { t[], v[] } (미국 쫄탐지수 일별 — 없으면 종목 쫄탐을 내지 않는다) }
+ *          market?: 'us' | 'kr', mood?: { t[], v[] } (미국 쫄탐지수 일별 — ▲ ▼ 의 시장 꼬리표에만 쓴다) }
  */
 export function taModel(input) {
   const bars = (input.bars ?? []).filter((b) => [b.t, b.o, b.h, b.l, b.c].every(fin));
@@ -450,12 +463,13 @@ export function taModel(input) {
   const r = rsi(c);
   const trend = trendForBars(bars, input.tf === '4h' ? input.daily ?? null : null, TA_TREND_DAYS, input.gmtoffset ?? 0);
   const obv = obvOsc(c, v);
-  // 종목 쫄탐의 재료 — 미국 일봉만 같은 날 시장 쫄탐을 쓴다(둘 다 그날 종가로 낸다)
+  // 종목 쫄탐의 재료 — 그 종목 차트만
   const parts = {
-    mood: moodForBars(bars, input.mood ?? null, input.tf === '1d' && input.market === 'us', input.gmtoffset ?? 0),
     gap: pctRank(c.map((x, i) => (fin(trend[i]) && trend[i] > 0 ? (x - trend[i]) / trend[i] : null))),
     obv: pctRank(obvCausal(c, v)),
   };
+  // 시장 쫄탐지수 — 점수에 넣지 않고 ▲ ▼ 꼬리표에만. 미국 일봉만 같은 날 값을 쓴다(둘 다 그날 종가로 낸다)
+  const mood = moodForBars(bars, input.mood ?? null, input.tf === '1d' && input.market === 'us', input.gmtoffset ?? 0);
   return {
     tf: input.tf,
     n: bars.length,
@@ -466,6 +480,7 @@ export function taModel(input) {
     rsi: r,
     div: rsiDivergence(r, l, h),
     obv,
+    mood,
     score: { ...taScore(parts), parts },
   };
 }
@@ -688,8 +703,9 @@ const WHY_TEXT = {
  *   공격적 — 종목 쫄탐 20 이하 또는 RSI 30 이하가 시작된 봉(하락 쪽은 80 이상), 다이버전스가 확인된 봉. 그 봉에 바로.
  *   방어적 — 종목 쫄탐 20 이하와 RSI 30 이하가 함께인 첫 봉(또는 다이버전스가 확인된 봉)이 생긴 뒤,
  *            TA_CONFIRM 봉 안에서 슈퍼트렌드가 같은 쪽인 첫 봉. 그 안에 없으면 표시하지 않는다.
- * 돌려주는 것: { list: [{ i 표시 봉, setup 조건이 생긴 봉, side, why[], strong, score, rsi }], pending: 확인을 기다리는 조건 | null }
+ * 돌려주는 것: { list: [{ i 표시 봉, setup 조건이 생긴 봉, side, why[], strong, score, rsi, mood, tag }], pending: 확인을 기다리는 조건 | null }
  * strong — 조건이 생긴 봉의 RSI 가 20 이하 · 90 이상(운영자 기준).
+ * mood · tag — 표시 봉의 시장 쫄탐지수와 꼬리표(taMoodTag). 조건은 차트 지표로만 정하고, 시장은 덧붙이기만 한다(2026-11-29).
  */
 export function taSignals(m, profile = TA_DEFAULT_PROFILE) {
   const S = m.score?.v ?? new Array(m.n).fill(null);
@@ -739,7 +755,11 @@ export function taSignals(m, profile = TA_DEFAULT_PROFILE) {
       byKey.set(key, { i: at, setup: st.setup, side: st.side, why: [...st.why], strong, score: fin(S[st.setup]) ? S[st.setup] : null, rsi: fin(r) ? r : null });
     }
   }
-  const list = [...byKey.values()].sort((a, b) => a.i - b.i);
+  const M = m.mood ?? [];
+  const list = [...byKey.values()].sort((a, b) => a.i - b.i).map((e) => {
+    const mv = fin(M[e.i]) ? M[e.i] : null;
+    return { ...e, mood: mv, tag: taMoodTag(e.side, mv).key };
+  });
   // 기다리던 조건 뒤에 반대쪽 표시가 이미 나왔으면 기다림은 지운다
   if (pending && list.some((e) => e.i >= pending.setup)) pending = null;
   return { list, pending };
@@ -808,8 +828,12 @@ export function techNow(m, i = m.n - 1, profile = TA_DEFAULT_PROFILE) {
     const strong = last.strong;
     const why = last;
     const confirm = profile === 'defensive' ? ` → 슈퍼트렌드 ${last.side === 'up' ? '상승' : '하락'} 확인` : '';
-    head = { side: last.side, text: `${SIDE_TEXT[last.side]} 조건 충족 ${SIDE_GLYPH[last.side]}`, strong };
-    sub = `${ptext} · ${whyText(why)}${confirm} · ${ago(last.i)}${strong ? ` · RSI 가 ${last.side === 'up' ? `${TA_RSI_STRONG_LOW} 이하` : `${TA_RSI_STRONG_HIGH} 이상`}까지 가 강함` : ''}`;
+    // 시장 쫄탐은 조건이 아니라 꼬리표 — 같은 쪽이거나 반대 쪽 끝이면 결론에, 숫자는 둘째 줄 끝에 (2026-11-29)
+    const tag = taMoodTag(last.side, last.mood);
+    const tagHead = tag.key === 'with' || tag.key === 'against' ? ` · ${tag.text}` : '';
+    const market = fin(last.mood) ? `시장 쫄탐 ${Math.round(last.mood)} · ${taMoodZone(last.mood)}` : '시장 쫄탐 없음';
+    head = { side: last.side, text: `${SIDE_TEXT[last.side]} 조건 충족 ${SIDE_GLYPH[last.side]}${tagHead}`, strong, tag: tag.key };
+    sub = `${ptext} · ${whyText(why)}${confirm} · ${ago(last.i)}${strong ? ` · RSI 가 ${last.side === 'up' ? `${TA_RSI_STRONG_LOW} 이하` : `${TA_RSI_STRONG_HIGH} 이상`}까지 가 강함` : ''} · ${market}`;
   } else if (pending) {
     head = { side: null, text: `${SIDE_TEXT[pending.side]} 조건 · 추세 확인 전`, strong: false };
     sub = `${ptext} · ${whyText(pending)} ${ago(pending.setup)} · 슈퍼트렌드가 ${pending.side === 'up' ? '상승' : '하락'}이 되면 표시합니다`;
@@ -824,7 +848,7 @@ export function techNow(m, i = m.n - 1, profile = TA_DEFAULT_PROFILE) {
 
 /**
  * '지금' 두 줄 (2026-11-28, GPT 시안의 차트 화면) — 큰 숫자 칸 대신 차트 위에 글 두 줄로.
- *   첫 줄: 지금 종목 쫄탐과 구간, 재료(시장 · 1년선 · OBV)
+ *   첫 줄: 지금 종목 쫄탐과 구간, 재료(1년선 · OBV). 시장 쫄탐은 재료가 아니다(2026-11-29) — 둘째 줄 결론의 꼬리표로
  *   둘째 줄: 고른 성향의 결론(techNow) — 가장 최근 표시, 확인을 기다리는 조건, 또는 없음
  * 값이 없으면 0 이 아니라 까닭을 적는다.
  */
@@ -833,17 +857,24 @@ export function taNowLines(m, profile = TA_DEFAULT_PROFILE) {
   const sc = m.score?.v[i];
   const p = m.score?.parts;
   const ok = fin(sc);
-  const part = (x) => (fin(x) ? String(Math.round(x)) : '없음');
   const now = techNow(m, i, profile);
   return {
     score: ok ? Math.round(sc) : null,
     zone: ok ? (sc <= TA_SCORE_LOW ? '공포 쪽 ▲' : sc >= TA_SCORE_HIGH ? '탐욕 쪽 ▼' : '중간') : null,
-    parts: ok
-      ? `시장 ${part(p.mood[i])} · 1년선 ${part(p.gap[i])} · OBV ${part(p.obv[i])}`
-      : p && !fin(p.mood[i]) ? '시장 쫄탐지수를 받지 못했습니다' : `1년선 · OBV 를 낼 ${taBarUnit(m.tf)}이 모자랍니다`,
+    parts: ok ? `1년선 ${Math.round(p.gap[i])} · OBV ${Math.round(p.obv[i])}` : scoreMissing(m, i),
     head: now.head,
     sub: now.sub,
   };
+}
+
+/** 종목 쫄탐을 못 낸 까닭 — 둘 중 무엇이 없는지 */
+function scoreMissing(m, i) {
+  const p = m.score?.parts;
+  const g = fin(p?.gap?.[i]);
+  const o = fin(p?.obv?.[i]);
+  if (!g && !o) return `1년선 · OBV 를 낼 ${taBarUnit(m.tf)}이 모자랍니다`;
+  if (!o) return m.v.some((x) => fin(x) && x > 0) ? `OBV 를 낼 ${taBarUnit(m.tf)}이 모자랍니다` : '거래량이 없어 OBV 를 낼 수 없습니다';
+  return `1년선을 낼 ${taBarUnit(m.tf)}이 모자랍니다`;
 }
 
 /* ------------------------------ 한눈에 (큰 숫자 칸) ------------------------------ */
@@ -868,6 +899,7 @@ export function taBoard(m, i = m.n - 1, profile = TA_DEFAULT_PROFILE) {
     const ok = fin(sc);
     const dir = ok ? (sc <= TA_SCORE_LOW ? 'up' : sc >= TA_SCORE_HIGH ? 'down' : null) : null;
     const part = (x) => (fin(x) ? String(Math.round(x)) : '없음');
+    const mv = m.mood?.[i];
     tiles.push({
       key: 'score',
       label: '① 종목 쫄탐',
@@ -875,10 +907,10 @@ export function taBoard(m, i = m.n - 1, profile = TA_DEFAULT_PROFILE) {
       dir,
       cap: ok
         ? dir === 'up' ? `공포 쪽 (${TA_SCORE_LOW} 이하) ▲` : dir === 'down' ? `탐욕 쪽 (${TA_SCORE_HIGH} 이상) ▼` : `중간 (${TA_SCORE_LOW}~${TA_SCORE_HIGH})`
-        : p && !fin(p.mood[i]) ? '시장 쫄탐지수를 받지 못해 낼 수 없습니다' : `1년선 · OBV 를 낼 ${taBarUnit(m.tf)}이 모자랍니다`,
+        : scoreMissing(m, i),
       rsi: ok ? sc : null,
       bands: [TA_SCORE_LOW, TA_SCORE_LOW, TA_SCORE_HIGH, TA_SCORE_HIGH],
-      note: p ? `시장 ${part(p.mood[i])} · 1년선 ${part(p.gap[i])} · OBV ${part(p.obv[i])}` : '',
+      note: p ? `1년선 ${part(p.gap[i])} · OBV ${part(p.obv[i])} · 시장 쫄탐 ${fin(mv) ? `${Math.round(mv)} (${taMoodZone(mv)})` : '없음'}` : '',
     });
   }
   // ② RSI · 다이버전스 — 한 칸에 (2026-11-27 사용자: "rsi 는 다이버전스랑 같이 합쳐서"). RSI 숫자가 가장 크고, 그 아래 다이버전스
@@ -954,7 +986,7 @@ export function taBoard(m, i = m.n - 1, profile = TA_DEFAULT_PROFILE) {
     verdict: { ...now.head, sub: now.sub },
     tiles,
     mark: now.last ? { i: now.last.i, side: now.last.side } : null,
-    signals: now.signals.map((e) => ({ i: e.i, side: e.side, strong: e.strong })),
+    signals: now.signals.map((e) => ({ i: e.i, side: e.side, strong: e.strong, tag: e.tag })),
     profile: TA_PROFILES.includes(profile) ? profile : TA_DEFAULT_PROFILE,
   };
 }
@@ -1023,8 +1055,8 @@ export const TA_DEFAULT_TF = '4h';
 /** 차트 화면의 고정 문구 — 앱 · 미리보기가 같은 글을 쓴다 */
 export const TA_TEXT = {
   title: '종목 차트',
-  lede: '종목을 찾아 종목 쫄탐(시장 쫄탐지수 + 1년선 · OBV 를 모은 0~100 점수)과 RSI · 다이버전스 · 슈퍼트렌드를 한 화면에서 봅니다. 운영자 기법으로 지금 상태를 함께 적습니다. 지표의 상태를 보여 줄 뿐, 사고팔 때를 알려 주지 않습니다.',
-  markNote: `차트를 누르면 그 봉의 숫자(종가 · 시가 · 고가 · 저가 · 종목 쫄탐 · RSI · OBV · 슈퍼트렌드 · 이동평균)가 상자로 나오고, 같은 봉을 한 번 더 누르면 닫힙니다. 옆으로 끌면 지난 봉으로 옮겨 가고, 휠이나 ＋ − 로 확대 · 축소합니다. 봉 아래 ▲ · 위 ▼ 는 고른 성향(방어적 · 공격적)의 기법 조건이 표시된 봉이고, 세로 점선은 그중 '지금 상태' 결론에 쓴 가장 최근 것입니다. 가격 아래 신호 줄은 종목 쫄탐 · RSI 가 기준에 닿은 구간을 칠하고, 그 안의 ▲ ▼ 는 다이버전스입니다. 지난 값으로 계산한 것이라 앞날을 말하지 않습니다.`,
+  lede: '종목을 찾아 종목 쫄탐(1년선 · OBV 로 낸 0~100 점수)과 RSI · 다이버전스 · 슈퍼트렌드를 한 화면에서 봅니다. 시장 쫄탐지수는 조건이 아니라 ▲ ▼ 에 덧붙이는 꼬리표입니다. 운영자 기법으로 지금 상태를 함께 적습니다. 지표의 상태를 보여 줄 뿐, 사고팔 때를 알려 주지 않습니다.',
+  markNote: `차트를 누르면 그 봉의 숫자(종가 · 시가 · 고가 · 저가 · 종목 쫄탐 · RSI · OBV · 슈퍼트렌드 · 이동평균)가 상자로 나오고, 같은 봉을 한 번 더 누르면 닫힙니다. 옆으로 끌면 지난 봉으로 옮겨 가고, 휠이나 ＋ − 로 확대 · 축소합니다. 봉 아래 ▲ · 위 ▼ 는 고른 성향(방어적 · 공격적)의 기법 조건이 표시된 봉입니다. 그 봉에 시장 쫄탐지수도 같은 쪽 끝(▲ 는 20 이하, ▼ 는 80 이상)이면 진하게, 반대 쪽 끝이면 옅게 그립니다. 세로 점선은 그중 '지금 상태' 결론에 쓴 가장 최근 것입니다. 가격 아래 신호 줄은 종목 쫄탐 · RSI 가 기준에 닿은 구간을 칠하고, 그 안의 ▲ ▼ 는 다이버전스입니다. 지난 값으로 계산한 것이라 앞날을 말하지 않습니다.`,
   tallyNote: '지표가 한쪽으로 모였다는 것은 지금 상태일 뿐, 앞으로의 방향을 말하지 않습니다.',
   techTitle: '운영자 기법',
   techSteps: [
@@ -1034,6 +1066,7 @@ export const TA_TEXT = {
     `③ RSI 다이버전스 — 가격 저점은 낮아졌는데 RSI 저점은 높아지면 상승 쪽, 반대면 하락 쪽. 두 성향 모두 조건입니다.`,
     `공격적: ①이나 ② 중 하나만 닿아도 그 봉에 표시합니다.`,
     `방어적: ①과 ②가 함께 닿은 뒤 ${TA_CONFIRM}봉 안에 슈퍼트렌드가 같은 쪽이 된 봉에 표시합니다. 슈퍼트렌드는 그 뒤에 확인하는 후순위입니다.`,
+    `시장 쫄탐지수는 조건이 아닙니다 — 표시된 봉에 '시장도 공포' · '시장은 탐욕' 처럼 덧붙이기만 합니다.`,
   ],
   techNote: '운영자가 차트를 읽는 순서를 그대로 계산했을 뿐, 사고팔 때를 알려 주거나 결과를 보장하지 않습니다. 조건이 맞아도 반대로 가는 일이 흔합니다.',
   profileText: {
@@ -1045,7 +1078,8 @@ export const TA_TEXT = {
   searchHint: '이름 · 초성 · 코드로 찾습니다 — 테슬라, ㅌㅅㄹ, TSLA, 005930',
   codeHint: '목록에 없는 종목은 코드로 찾습니다 — 미국 TSLA, 한국 005930',
   methods: [
-    ['종목 쫄탐', `종목마다 봉마다 내는 0~100 점수. 시장 쫄탐지수 ${TA_SCORE_W.mood} · 1년선 괴리 ${TA_SCORE_W.gap} · OBV 오실레이터 ${TA_SCORE_W.obv} 의 가중평균입니다. RSI 는 따로 보는 조건이라 점수에 넣지 않습니다. 1년선 괴리와 OBV 는 지난 ${TA_PCT_WIN}봉 안에서 지금 값의 백분위(가장 낮으면 0, 가장 높으면 100)로 바꿔 넣고, OBV 는 그 봉까지의 거래량만으로 냅니다. 시장 쫄탐지수는 미국 것을 씁니다(한국은 쫄탐지수를 내지 않음). 그 봉이 끝날 때 이미 나와 있던 값만 써서, 미국 일봉은 같은 날, 그 밖에는 전날까지의 값입니다. 시장 쫄탐이 없거나 1년선 · OBV 가 둘 다 없으면 점수를 내지 않고, 둘 중 하나만 있으면 그 하나에 비중을 몰아 냅니다.`],
+    ['종목 쫄탐', `종목마다 봉마다 그 종목 차트만으로 내는 0~100 점수. 1년선 괴리 ${TA_SCORE_W.gap} · OBV 오실레이터 ${TA_SCORE_W.obv} 의 평균입니다. 둘 다 지난 ${TA_PCT_WIN}봉 안에서 지금 값의 백분위(가장 낮으면 0, 가장 높으면 100)로 바꿔 넣고, OBV 는 그 봉까지의 거래량만으로 냅니다. 둘 중 하나라도 없으면 점수를 내지 않습니다. RSI 는 따로 보는 조건이라 점수에 넣지 않습니다.`],
+    ['시장 쫄탐 꼬리표', `시장 쫄탐지수는 모든 종목에 같은 값이라 점수에 넣지 않고, 표시된 ▲ ▼ 에 덧붙입니다. ▲ 인데 시장이 ${TA_MOOD_LOW} 이하면 '시장도 공포'(진하게), ${TA_MOOD_HIGH} 이상이면 '시장은 탐욕'(옅게). ▼ 는 반대입니다. 미국 쫄탐지수를 씁니다(한국은 쫄탐지수를 내지 않음). 그 봉이 끝날 때 이미 나와 있던 값만 써서, 미국 일봉은 같은 날, 그 밖에는 전날까지의 값입니다.`],
     ['방어적 · 공격적', `공격적은 종목 쫄탐 ${TA_SCORE_LOW} 이하 · RSI ${TA_RSI_LOW} 이하(하락 쪽은 ${TA_SCORE_HIGH} 이상 · ${TA_RSI_HIGH} 이상) 중 하나가 시작된 봉, 방어적은 둘이 함께인 봉이 생긴 뒤 ${TA_CONFIRM}봉 안에 슈퍼트렌드가 같은 쪽이 된 봉입니다. 다이버전스는 두 성향 모두 조건에 넣습니다.`],
     ['슈퍼트렌드', `ATR(${TA_ST_ATR}) × ${TA_ST_MULT} 띠. 종가가 띠를 넘으면 방향이 바뀝니다. 선이 가격 아래면 상승 추세, 위면 하락 추세.`],
     ['이동평균', `최근 ${TA_MA.join(' · ')}봉 종가의 단순평균.`],

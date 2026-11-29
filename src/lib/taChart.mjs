@@ -141,15 +141,19 @@ export function taChartHtml(m, opt) {
 
   // 고른 성향(방어적 · 공격적)의 기법 조건 봉 — 상승 쪽은 봉 아래 ▲, 하락 쪽은 봉 위 ▼ (2026-11-28).
   // 점(●)은 읽기 어렵다는 의견(2026-11-27)이 있어 쓰지 않는다. 강함(RSI 20 이하 · 90 이상)은 테두리를 두른다.
-  const counts = { up: 0, down: 0 };
+  // 시장 쫄탐 꼬리표(2026-11-29 '역할 나누기') — 시장도 같은 쪽 끝이면 진하게(ta-sig-with), 반대 쪽 끝이면 옅게(ta-sig-against).
+  // 진하기만으로 말하지 않는다 — 개수 줄 · 그림 설명 · '지금' 줄 · 누른 봉의 숫자 줄에 글로도 적는다.
+  const counts = { up: 0, down: 0, with: 0, against: 0 };
   for (const sg of opt.signals ?? []) {
     if (sg.i < from || sg.i > to || !fin(m.l[sg.i]) || !fin(m.h[sg.i])) continue;
     counts[sg.side] += 1;
+    if (sg.tag === 'with' || sg.tag === 'against') counts[sg.tag] += 1;
     const xc = r1(x(sg.i));
     const isUp = sg.side === 'up';
     const yy = r1(isUp ? Math.min(P.top + P.h + 10, py(m.l[sg.i]) + 6) : Math.max(P.top - 2, py(m.h[sg.i]) - 6));
     const d = isUp ? `M${xc} ${yy}l5 9h-10Z` : `M${xc} ${yy}l5 -9h-10Z`;
-    parts.push(`<path d="${d}" class="ta-sig${sg.strong ? ' ta-sig-strong' : ''}" style="fill:${isUp ? up : down}"/>`);
+    const tg = sg.tag === 'with' || sg.tag === 'against' ? ` ta-sig-${sg.tag}` : '';
+    parts.push(`<path d="${d}" class="ta-sig${sg.strong ? ' ta-sig-strong' : ''}${tg}" style="fill:${isUp ? up : down}"/>`);
   }
 
   // 가장 최근 기법 조건 — 세로 점선 + 글자 꼬리표.
@@ -237,7 +241,8 @@ export function taChartHtml(m, opt) {
   // 누른 자리 — 세로선 · 숫자 상자 · 축 꼬리표가 여기 들어간다(taCrossSvg). 처음에는 비어 있다
   parts.push('<g class="ta-crossg"></g>');
 
-  const label = `${opt.title ?? '종목 차트'} — 봉 ${count}개. 기법 조건 상승 쪽 ${counts.up}번 · 하락 쪽 ${counts.down}번. 가격 아래 신호 줄은 종목 쫄탐 · RSI 가 기준에 닿은 구간을 칠함 — 상승 쪽은 아래 칸, 하락 쪽은 위 칸. RSI 다이버전스 ${divCount}번${marked ? ', 가장 최근 기법 조건 자리 표시' : ''}. 같은 내용을 차트 위 '지금' 줄에서 글로 볼 수 있습니다.`;
+  const moodTail = counts.up + counts.down ? ` — 시장도 같은 쪽 ${counts.with}번(진하게) · 반대 쪽 ${counts.against}번(옅게)` : '';
+  const label = `${opt.title ?? '종목 차트'} — 봉 ${count}개. 기법 조건 상승 쪽 ${counts.up}번 · 하락 쪽 ${counts.down}번${moodTail}. 가격 아래 신호 줄은 종목 쫄탐 · RSI 가 기준에 닿은 구간을 칠함 — 상승 쪽은 아래 칸, 하락 쪽은 위 칸. RSI 다이버전스 ${divCount}번${marked ? ', 가장 최근 기법 조건 자리 표시' : ''}. 같은 내용을 차트 위 '지금' 줄에서 글로 볼 수 있습니다.`;
   const svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}" class="ta-svg">${parts.join('')}</svg>`;
 
   const legend = [
@@ -249,7 +254,7 @@ export function taChartHtml(m, opt) {
     ...(counts.up + counts.down ? [['ta-k-sig', `▲▼ = 기법 조건${opt.profileText ? ` (${opt.profileText})` : ''}`]] : []),
     ...(marked ? [['ta-k-mark', '세로 점선 = 최근 기법 조건']] : []),
   ].map(([k, t]) => `<li class="${k}"><i aria-hidden="true"></i>${esc(t)}</li>`).join('');
-  const countLine = `<p class="ta-count">보이는 구간${opt.profileText ? ` · ${esc(opt.profileText)}` : ''} · 상승 쪽 조건 ${counts.up}번 · 하락 쪽 조건 ${counts.down}번</p>` +
+  const countLine = `<p class="ta-count">보이는 구간${opt.profileText ? ` · ${esc(opt.profileText)}` : ''} · 상승 쪽 조건 ${counts.up}번 · 하락 쪽 조건 ${counts.down}번${esc(moodTail)}</p>` +
     `<p class="ta-count ta-strip-key">신호 줄 — 아래 칸 ▲ 상승 쪽(종목 쫄탐 ${sLo} 이하 · RSI ${rLo} 이하), 위 칸 ▼ 하락 쪽(${sHi} 이상 · ${rHi} 이상). 옅게: 하나, 진하게: 둘 다 · 가운데 ▲▼ 다이버전스</p>`;
 
   return {
@@ -386,7 +391,7 @@ export function taCrossSvg(m, layout, i) {
 const obvFmt = new Intl.NumberFormat('ko-KR', { notation: 'compact', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 
 /**
- * 차트 위 숫자 줄 (2026-11-28 GPT 시안) — 짚은 봉(없으면 마지막 봉)의 시각 · 종목 쫄탐 · RSI · OBV 와 시가 · 고가 · 저가 · 종가.
+ * 차트 위 숫자 줄 (2026-11-28 GPT 시안) — 짚은 봉(없으면 마지막 봉)의 시각 · 종목 쫄탐 · RSI · OBV · 시장 쫄탐과 시가 · 고가 · 저가 · 종가.
  * 값이 없으면 0 이 아니라 '없음'.
  */
 export function taQuoteHtml(m, i, price, stamp) {
@@ -394,8 +399,9 @@ export function taQuoteHtml(m, i, price, stamp) {
   const sc = m.score?.v[i];
   const r = m.rsi[i];
   const ob = m.obv.ok ? m.obv.osc[i] : null;
+  const md = m.mood?.[i];
   const val = (v) => (fin(v) ? price(v) : '없음');
-  return `<time>${esc(stamp(m.t[i]))} · 종목 쫄탐 ${fin(sc) ? Math.round(sc) : '없음'} · RSI ${fin(r) ? r.toFixed(1) : '없음'} · OBV ${fin(ob) ? esc(obvFmt.format(ob)) : '없음'}</time>` +
+  return `<time>${esc(stamp(m.t[i]))} · 종목 쫄탐 ${fin(sc) ? Math.round(sc) : '없음'} · RSI ${fin(r) ? r.toFixed(1) : '없음'} · OBV ${fin(ob) ? esc(obvFmt.format(ob)) : '없음'} · 시장 쫄탐 ${fin(md) ? Math.round(md) : '없음'}</time>` +
     '<dl>' + [['시가', m.o], ['고가', m.h], ['저가', m.l], ['종가', m.c]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(val(v[i]))}</dd></div>`).join('') + '</dl>';
 }
 

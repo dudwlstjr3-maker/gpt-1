@@ -184,6 +184,10 @@ button.ta-mood { width: 100%; border: 0; font: inherit; text-align: left; cursor
 /* 기법 조건 봉 — 상승 쪽은 봉 아래 ▲, 하락 쪽은 봉 위 ▼. 강함은 테두리 */
 .ta-sig { stroke: var(--surface); stroke-width: 1; }
 .ta-sig-strong { stroke: var(--fg-strong); stroke-width: 1.5; }
+/* 시장 쫄탐 꼬리표 (2026-11-29) — 시장도 같은 쪽 끝이면 진하게, 보통은 조금 덜, 반대 쪽 끝이면 옅게. 글로도 같은 말을 적는다 */
+.ta-sig { fill-opacity: .7; }
+.ta-sig-with { fill-opacity: 1; }
+.ta-sig-against { fill-opacity: .3; }
 .ta-k-sig i { display: none; } /* 글에 ▲▼ 가 이미 있다 */
 .ta-count { margin: 4px 0 0; padding: 0 8px; font-size: 13px; color: var(--fg); font-variant-numeric: tabular-nums; }
 

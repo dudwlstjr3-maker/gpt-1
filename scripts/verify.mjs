@@ -4249,7 +4249,7 @@ async function main() {
     const now = ta.techNow(m4);
     check('기법 카드 — 다이버전스 · RSI · 슈퍼트렌드(후순위) 순서, 결론은 \'조건 충족\' 또는 \'없음\'',
       // 2026-11-28 방어적은 조건 뒤 슈퍼트렌드를 기다리는 동안 '추세 확인 전' 이라고 적는다 ([8-47])
-      now.rows.map((r) => r.key).join(',') === 'tdiv,trsi,tst' && /^(상승 쪽 조건 충족 ▲|하락 쪽 조건 충족 ▼|(상승|하락) 쪽 조건 · 추세 확인 전|기법 조건 없음)$/.test(now.head.text) && /후순위/.test(now.rows[2].name),
+      now.rows.map((r) => r.key).join(',') === 'tdiv,trsi,tst' && /^((상승 쪽 조건 충족 ▲|하락 쪽 조건 충족 ▼)( · 시장(도|은) (공포|탐욕))?|(상승|하락) 쪽 조건 · 추세 확인 전|기법 조건 없음)$/.test(now.head.text) && /후순위/.test(now.rows[2].name),
       now.head.text);
     check('처음 여는 봉 단위는 4시간봉', ta.TA_DEFAULT_TF === '4h');
     // 2026-11-27 사용자: "지표를 좀 더 잘 보이게 간단하게, 숫자들은 크게" — 결론 한 줄 + 큰 숫자 칸 여섯
@@ -4445,12 +4445,14 @@ async function main() {
       (yahoo.match(/fetchJson<(?:Chart|Bar)Response>\(url, \{ headers: YAHOO_HEADERS \}\)/g) ?? []).length === 3 && /'user-agent': 'Mozilla\/5\.0 \(compatible; jjoltam-ilbo\/1\.0\)'/.test(yahoo));
   }
 
-  console.log('\n[8-47] 종목 쫄탐 — 시장 쫄탐지수 + 1년선 · OBV 를 모은 0~100 · 방어적 / 공격적 · 신호 줄 · 확대 / 이동');
+  console.log('\n[8-47] 종목 쫄탐 — 1년선 · OBV 로 낸 0~100 · 시장 쫄탐은 꼬리표 · 방어적 / 공격적 · 신호 줄 · 확대 / 이동');
   {
     /*
      * 2026-11-28 사용자: "매매기준은 기본적으로 쫄탐지수를 참고해서 차트에 표기해라, 내가 올려준 지표 4가지는 보조지표고,
      * 아니면 그 모든 걸 고려해서 지수를 다시 짤까?" → 고른 것: 종목별 종합 점수(홈 쫄탐지수는 그대로, 재료 하나로),
      * 문구는 '상승 쪽 조건'(규칙 1절 그대로), 기준은 RSI 30 · 80 · 쫄탐 20 · 80, 공격적은 하나만 · 방어적은 둘 다 + 슈퍼트렌드 확인.
+     * 2026-11-29 사용자: "쫄탐지수는 … 시장 경제흐름에 대한 지수이고, 나머지는 차트에 대해 분석하는 지수라 조합을 어떻게 해야 하는지"
+     * → '역할 나누기'. 종목 쫄탐은 차트만(1년선 50 · OBV 50), 시장 쫄탐은 ▲ ▼ 에 덧붙이는 꼬리표(진하게 · 옅게 + 글).
      */
     const ta = await import('../src/lib/ta.mjs');
     const tc = await import('../src/lib/taChart.mjs');
@@ -4463,7 +4465,7 @@ async function main() {
     const got = [];
     for (const [a, tf] of assets) got.push([a, tf, (await getJson(`/api/ta?a=${a}&tf=${tf}`)).body ?? {}]);
 
-    check('차트 응답에 미국 쫄탐지수 일별 값 — 같은 모드(섞지 않음) · 봉 범위만 · 오름차순',
+    check('차트 응답에 미국 쫄탐지수 일별 값 (▲ ▼ 꼬리표용) — 같은 모드(섞지 않음) · 봉 범위만 · 오름차순',
       got.every(([, , r]) => r.mode === mode && r.mood?.market === 'us' && r.mood.t.length > 20 && r.mood.t.length === r.mood.v.length &&
         r.mood.t.every((t, i, arr) => i === 0 || arr[i - 1] < t) && r.mood.t[0] >= r.bars[0].t - 8 * 86_400_000 && r.moodNote === null),
       got.map(([a, tf, r]) => `${a}:${tf} ${r.mood?.t?.length ?? '없음'}`).join(' · '));
@@ -4473,9 +4475,11 @@ async function main() {
 
     const models = got.map(([a, tf, r]) => [a, tf, r, ta.taModel({ tf, bars: r.bars, daily: r.daily, gmtoffset: r.gmtoffset, market: r.market, mood: r.mood })]);
     // 2026-11-28 처음에는 RSI 30 을 넣었는데 점수가 RSI 와 거의 같이 움직여(상관 0.77~0.94) 사용자 결정으로 뺐다
-    check('비중은 시장 쫄탐 50 · 1년선 괴리 25 · OBV 25 (RSI 는 점수에 넣지 않음), 기준은 20 · 80',
-      JSON.stringify(ta.TA_SCORE_W) === '{"mood":50,"gap":25,"obv":25}' && ta.TA_SCORE_LOW === 20 && ta.TA_SCORE_HIGH === 80 &&
-      ta.TA_RSI_LOW === 30 && ta.TA_RSI_HIGH === 80 && models.every(([, , , m]) => m.score.parts.rsi === undefined));
+    // 2026-11-29 시장 쫄탐도 뺐다 — 모든 종목에 같은 값이라 점수의 절반이 종목끼리 같았다('역할 나누기')
+    check('비중은 1년선 괴리 50 · OBV 50 — 그 종목 차트만 (시장 쫄탐 · RSI 는 점수에 넣지 않음), 기준은 20 · 80',
+      JSON.stringify(ta.TA_SCORE_W) === '{"gap":50,"obv":50}' && ta.TA_SCORE_LOW === 20 && ta.TA_SCORE_HIGH === 80 &&
+      ta.TA_RSI_LOW === 30 && ta.TA_RSI_HIGH === 80 && ta.TA_MOOD_LOW === 20 && ta.TA_MOOD_HIGH === 80 &&
+      models.every(([, , , m]) => m.score.parts.rsi === undefined && m.score.parts.mood === undefined && m.mood.length === m.n));
     {
       let bad = 0;
       let seen = 0;
@@ -4485,16 +4489,13 @@ async function main() {
           const v = m.score.v[i];
           const g = p.gap[i];
           const o = p.obv[i];
-          const can = Number.isFinite(p.mood[i]) && (Number.isFinite(g) || Number.isFinite(o));
+          const can = Number.isFinite(g) && Number.isFinite(o);
           if (v === null) { if (can) bad += 1; continue; }
           seen += 1;
-          const want = Number.isFinite(g) && Number.isFinite(o)
-            ? (p.mood[i] * 50 + g * 25 + o * 25) / 100
-            : (p.mood[i] + (Number.isFinite(g) ? g : o)) / 2;
-          if (!can || !(v >= 0 && v <= 100) || Math.abs(v - want) > 1e-9) bad += 1;
+          if (!can || !(v >= 0 && v <= 100) || Math.abs(v - (g * 50 + o * 50) / 100) > 1e-9) bad += 1;
         }
       }
-      check('종목 쫄탐 = 재료의 가중평균(0~100) — 1년선 · OBV 중 하나만 있으면 시장 50 : 그 하나 50, 둘 다 없으면 없음',
+      check('종목 쫄탐 = 1년선 · OBV 백분위의 평균(0~100) — 하나라도 없으면 없음 (하나뿐이면 50% 라 70% 문턱 아래)',
         bad === 0 && seen > 1000, `${seen}봉 · 어긋남 ${bad}`);
     }
     {
@@ -4513,7 +4514,7 @@ async function main() {
       for (const [, tf, r, m] of models) {
         const same = tf === '1d' && r.market === 'us';
         for (const i of [m.n - 1, m.n - 2, m.n - 7, Math.floor(m.n / 2)]) {
-          if (m.score.parts.mood[i] !== prevVal(dayOf(m.t[i], r.gmtoffset), same)) bad += 1;
+          if (m.mood[i] !== prevVal(dayOf(m.t[i], r.gmtoffset), same)) bad += 1;
         }
       }
       check('시장 쫄탐은 봉이 끝날 때 이미 나온 값만 — 미국 일봉은 같은 날, 4시간봉 · 한국은 전날까지', bad === 0, `어긋남 ${bad}`);
@@ -4545,6 +4546,32 @@ async function main() {
         `공격적 ${agg} · 방어적 ${def} · 어긋남 ${bad}`);
     }
     {
+      // 2026-11-29 '역할 나누기' — 시장 쫄탐은 조건을 만들지도 지우지도 않고, 표시된 봉에 꼬리표만 붙인다
+      let moved = 0;
+      let badTag = 0;
+      const tally = { with: 0, against: 0, mid: 0, none: 0 };
+      for (const [, tf, r, m] of models) {
+        const bare = ta.taModel({ tf, bars: r.bars, daily: r.daily, gmtoffset: r.gmtoffset, market: r.market, mood: null });
+        for (const p of ta.TA_PROFILES) {
+          const L = ta.taSignals(m, p).list;
+          const B = ta.taSignals(bare, p).list;
+          if (L.map((e) => `${e.i}:${e.side}`).join() !== B.map((e) => `${e.i}:${e.side}`).join()) moved += 1;
+          for (const e of L) {
+            tally[e.tag] += 1;
+            const v = m.mood[e.i];
+            const want = !Number.isFinite(v) ? 'none'
+              : (e.side === 'up' ? v <= 20 : v >= 80) ? 'with'
+              : (e.side === 'up' ? v >= 80 : v <= 20) ? 'against' : 'mid';
+            if (e.tag !== want || e.mood !== (Number.isFinite(v) ? v : null)) badTag += 1;
+          }
+          if (B.some((e) => e.tag !== 'none')) badTag += 1;
+        }
+      }
+      check('시장 쫄탐은 꼬리표만 — 빼도 ▲ ▼ 자리가 그대로, ▲ 는 시장 20 이하 \'시장도 공포\' · 80 이상 \'시장은 탐욕\' (▼ 는 반대)',
+        moved === 0 && badTag === 0 && tally.with + tally.against > 0,
+        `같은 쪽 ${tally.with} · 반대 쪽 ${tally.against} · 중간 ${tally.mid} · 없음 ${tally.none} · 자리 바뀜 ${moved} · 어긋남 ${badTag}`);
+    }
+    {
       const texts = [];
       for (const [, , , m] of models) for (const p of ta.TA_PROFILES) {
         const b = ta.taBoard(m, undefined, p);
@@ -4560,10 +4587,31 @@ async function main() {
       const out = tc.taChartHtml(m, { from: m.n - 130, to: m.n - 1, width: 360, signals: b.signals, mark: b.mark, profileText: '공격적' });
       const inView = b.signals.filter((e) => e.i >= m.n - 130).length;
       check('차트 — 표시 봉마다 ▲ ▼ (점 없음) · 개수 줄',
-        (out.html.match(/class="ta-sig( ta-sig-strong)?"/g) ?? []).length === inView && !/<circle /.test(out.html) &&
-        /<p class="ta-count">보이는 구간 · 공격적 · 상승 쪽 조건 \d+번 · 하락 쪽 조건 \d+번<\/p>/.test(out.html) &&
+        (out.html.match(/class="ta-sig( ta-sig-strong)?( ta-sig-(with|against))?"/g) ?? []).length === inView && !/<circle /.test(out.html) &&
+        /<p class="ta-count">보이는 구간 · 공격적 · 상승 쪽 조건 \d+번 · 하락 쪽 조건 \d+번( — 시장도 같은 쪽 \d+번\(진하게\) · 반대 쪽 \d+번\(옅게\))?<\/p>/.test(out.html) &&
         b.tiles[0].key === 'score' && /^\d+$/.test(b.tiles[0].big),
         `표시 ${inView}`);
+      // 2026-11-29 '역할 나누기' — 시장 꼬리표는 진하기로, 같은 말을 글로도(색 · 진하기만으로 전하지 않음, AGENTS.md 4절)
+      const tagged = (k) => b.signals.filter((e) => e.i >= m.n - 130 && e.tag === k).length;
+      const taCss = await readFile('src/app/ta.css', 'utf8');
+      check('▲ ▼ 진하기 — 시장도 같은 쪽이면 진하게 · 반대 쪽이면 옅게, 개수 줄 · 그림 설명에 글로도',
+        (out.html.match(/ ta-sig-with"/g) ?? []).length === tagged('with') && (out.html.match(/ ta-sig-against"/g) ?? []).length === tagged('against') &&
+        (inView === 0 || (out.html.match(new RegExp(`시장도 같은 쪽 ${tagged('with')}번\\(진하게\\) · 반대 쪽 ${tagged('against')}번\\(옅게\\)`, 'g')) ?? []).length === 2) &&
+        /\.ta-sig \{ fill-opacity: \.7; \}/.test(taCss) && /\.ta-sig-with \{ fill-opacity: 1; \}/.test(taCss) && /\.ta-sig-against \{ fill-opacity: \.3; \}/.test(taCss),
+        `진하게 ${tagged('with')} · 옅게 ${tagged('against')} · 보이는 표시 ${inView}`);
+      {
+        let badHead = 0;
+        let seenHead = 0;
+        for (const [, , , mm] of models) for (const p of ta.TA_PROFILES) {
+          const t = ta.techNow(mm, mm.n - 1, p);
+          if (!t.last) continue;
+          seenHead += 1;
+          const tg = ta.taMoodTag(t.last.side, t.last.mood);
+          const want = tg.key === 'with' || tg.key === 'against' ? ` · ${tg.text}` : '';
+          if (!t.head.text.endsWith(`${t.last.side === 'up' ? '▲' : '▼'}${want}`) || !/ · 시장 쫄탐 (\d+ · (공포|탐욕|중간)|없음)$/.test(t.sub)) badHead += 1;
+        }
+        check("'지금' 결론에 시장 꼬리표 — 같은 쪽 · 반대 쪽 끝이면 결론 끝에, 숫자는 둘째 줄 끝에", badHead === 0, `결론 ${seenHead}개 · 어긋남 ${badHead}`);
+      }
       // 2026-11-28 사용자: "밑에 보조 지표가 너무 꼴보기 싫은데 … 아래에는 한칸에다가 신호 표시만"
       const sTo = m.score.v[m.n - 1];
       const strips = [...out.html.matchAll(/class="ta-strip-on( both)?"/g)];
@@ -4580,12 +4628,13 @@ async function main() {
         runs.length === strips.length && runs.every(([, y, h, side]) => Number(h) === sgHalf && Number(y) === (side === 'up' ? sgTop + sgHalf : sgTop)),
         `${runs.length}/${strips.length}`);
       const qn = tc.taQuoteHtml(m, m.n - 3, (v) => v.toFixed(2), () => '1.1');
-      check('누른 봉의 숫자 줄에 종목 쫄탐 · RSI · OBV (GPT 시안)',
-        qn.startsWith(`<time>1.1 · 종목 쫄탐 ${Math.round(m.score.v[m.n - 3])} · RSI ${m.rsi[m.n - 3].toFixed(1)} · OBV `));
+      check('누른 봉의 숫자 줄에 종목 쫄탐 · RSI · OBV (GPT 시안) · 시장 쫄탐',
+        qn.startsWith(`<time>1.1 · 종목 쫄탐 ${Math.round(m.score.v[m.n - 3])} · RSI ${m.rsi[m.n - 3].toFixed(1)} · OBV `) &&
+        qn.includes(` · 시장 쫄탐 ${Number.isFinite(m.mood[m.n - 3]) ? Math.round(m.mood[m.n - 3]) : '없음'}</time>`));
       // '지금' 두 줄 — 점수 · 구간 · 재료, 그리고 고른 성향의 결론(차트 화면 위)
       const nl = ta.taNowLines(m, 'defensive');
-      check('지금 두 줄 — 종목 쫄탐 · 구간 · 재료(시장 · 1년선 · OBV) + 성향의 결론',
-        nl.score === Math.round(m.score.v[m.n - 1]) && /^시장 \d+ · 1년선 (\d+|없음) · OBV (\d+|없음)$/.test(nl.parts) &&
+      check('지금 두 줄 — 종목 쫄탐 · 구간 · 재료(1년선 · OBV) + 성향의 결론',
+        nl.score === Math.round(m.score.v[m.n - 1]) && /^1년선 \d+ · OBV \d+$/.test(nl.parts) &&
         /^(공포 쪽 ▲|탐욕 쪽 ▼|중간)$/.test(nl.zone) && tc.taNowHtml(nl).includes(`<strong>${nl.head.text}</strong> · ${nl.sub}`), `${nl.score} ${nl.zone} ${nl.parts}`);
       // 확대 · 이동 — 앱과 미리보기가 같은 taWindow · taZoom · taPan
       const n = m.n;

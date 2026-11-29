@@ -1345,8 +1345,8 @@ export interface TaBarsResult {
   mode: DataMode;
   fetchedAt: string;
   /**
-   * 종목 쫄탐의 재료 — 미국 쫄탐지수 일별 값 (2026-11-28). 봉과 같은 어댑터에서 받는다(DEMO · LIVE 를 섞지 않음).
-   * 받지 못하면 null 이고 moodNote 에 까닭. 그때 종목 쫄탐은 내지 않는다.
+   * 미국 쫄탐지수 일별 값 (2026-11-28) — 2026-11-29 부터 종목 쫄탐의 재료가 아니라 ▲ ▼ 의 시장 꼬리표에만 쓴다.
+   * 봉과 같은 어댑터에서 받는다(DEMO · LIVE 를 섞지 않음). 받지 못하면 null 이고 moodNote 에 까닭 — 꼬리표만 빠진다.
    */
   mood?: { market: 'us'; t: number[]; v: (number | null)[] } | null;
   moodNote?: string | null;

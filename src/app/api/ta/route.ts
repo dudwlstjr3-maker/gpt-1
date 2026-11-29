@@ -4,7 +4,7 @@
  *   GET /api/ta?a=tsla&tf=1d        카탈로그 항목
  *   GET /api/ta?code=TSLA&tf=4h     목록에 없는 종목 — 모양은 taParseCode 가 거른다
  *
- * 봉과 미국 쫄탐지수 일별 값(종목 쫄탐의 재료, 2026-11-28)을 보낸다.
+ * 봉과 미국 쫄탐지수 일별 값(▲ ▼ 의 시장 꼬리표용, 2026-11-29 — 그 전에는 종목 쫄탐의 재료)을 보낸다.
  * 지표(종목 쫄탐 · RSI · 슈퍼트렌드 · OBV · 이동평균 · 1년선)는 화면이 ta.mjs 로 계산한다 —
  * 미리보기도 같은 파일로 같은 값을 그린다. DEMO 와 LIVE 는 어댑터가 가르고 섞지 않는다.
  */
@@ -24,7 +24,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 // 4시간봉은 1시간봉과 일봉을 한 번씩 더 받는다. asset 라우트와 같은 까닭으로 넉넉히.
 export const maxDuration = 60;
-/** 종목 쫄탐의 재료(미국 쫄탐지수)를 기다리는 최대 시간 */
+/** 시장 꼬리표에 쓰는 미국 쫄탐지수를 기다리는 최대 시간 */
 const MOOD_WAIT_MS = 20_000;
 
 /** 코드가 목록의 종목이면 목록 항목으로 본다 — 이름 · 소수 자리 · DEMO 값이 있다 */
@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
     // 목록 밖 코드는 상장 종목 목록의 이름으로 — Yahoo 는 한국 종목도 영어 이름을 준다 (2026-11-28)
     const listed = code ? listingName(code) : null;
     const value = listed ? { ...result.value, name: listed } : result.value;
-    // 종목 쫄탐의 재료 — 같은 어댑터의 미국 쫄탐지수. 못 받아도 봉은 보여 주고, 점수만 내지 않는다
+    // ▲ ▼ 의 시장 꼬리표 — 같은 어댑터의 미국 쫄탐지수(2026-11-29 부터 점수의 재료가 아님). 못 받아도 봉 · 조건은 그대로
     let mood: TaBarsResult['mood'] = null;
     let moodNote: string | null = null;
     // LIVE 에서 쫄탐 입력을 처음 모으는 데 오래 걸려도 봉까지 늦추지 않는다 — 기다리다 넘기면 이번에는 점수 없이 보내고,
@@ -87,8 +87,8 @@ export async function GET(req: NextRequest) {
       mood = trimMood(series, value.bars[0]?.t ?? 0);
     } catch (e) {
       moodNote = e instanceof Error && e.message === 'timeout'
-        ? '시장 쫄탐지수를 아직 모으는 중이라 이번에는 종목 쫄탐을 내지 못했습니다. 잠시 뒤 다시 열어 주세요.'
-        : '시장 쫄탐지수를 받지 못해 종목 쫄탐을 낼 수 없습니다.';
+        ? '시장 쫄탐지수를 아직 모으는 중이라 이번에는 ▲ ▼ 에 시장 꼬리표를 붙이지 못했습니다. 잠시 뒤 다시 열어 주세요.'
+        : '시장 쫄탐지수를 받지 못해 ▲ ▼ 에 시장 꼬리표를 붙이지 못했습니다. 차트 조건은 그대로입니다.';
     } finally {
       clearTimeout(timer);
     }

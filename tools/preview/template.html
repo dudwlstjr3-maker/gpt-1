@@ -884,6 +884,7 @@ details.howto > summary { list-style: none; display: flex; align-items: center; 
 __HOME_MOOD_CSS__
 __PLAZA_CSS__
 __TA_CSS__
+__DESK_CSS__
 </style>
 
 <div class="preview">
@@ -971,7 +972,7 @@ __TA_CSS__
 
   const state = {
     /* 종목 차트 (2026-11-27) — 고른 항목 · 봉 단위 · 보이는 구간 · 짚은 봉 */
-    ref: { a: 'spx', tf: '4h', range: '3m', cursor: null, err: null, q: '' }, /* 처음은 4시간봉 — ta.mjs TA_DEFAULT_TF 와 같게 */
+    ref: { a: 'spx', tf: '4h', cursor: null, err: null, q: '', profile: 'defensive', zoom: null }, /* 처음은 4시간봉 — ta.mjs TA_DEFAULT_TF 와 같게. 성향은 TA_DEFAULT_PROFILE */
     /* 지표 화면 안에서 위험 신호등을 볼지 전체 지표를 볼지 */
     indView: 'risk',
     /* 캘린더: 달력으로 볼지 목록으로 볼지, 어느 달을 보고 있는지, 어느 날을 골랐는지 */
@@ -3294,15 +3295,37 @@ __TA_CSS__
   function refModel(d) {
     if (!d) return null;
     if (d._model) return d._model;
-    d._model = taModel({ tf: d.tf, bars: d.bars, daily: d.daily, gmtoffset: d.gmtoffset });
+    d._model = taModel({ tf: d.tf, bars: d.bars, daily: d.daily, gmtoffset: d.gmtoffset, market: d.market, mood: d.mood || null });
     return d._model;
   }
 
+  /* 보이는 구간 — 앱과 같은 taWindow. zoom 이 null 이면 최근 TA_DEFAULT_SPAN 봉 (2026-11-28 확대 · 이동, 기간 단추 대신) */
   function refWindow(d, m) {
-    const list = TA_RANGES[d.tf];
-    const want = (list.find((r) => r[0] === state.ref.range) || list[1])[2];
-    const to = m.n - 1;
-    return { from: Math.max(0, to - want + 1), to };
+    const z = state.ref.zoom;
+    return taWindow(m.n, z ? z.span : TA_DEFAULT_SPAN, z ? z.offset : 0);
+  }
+  function refSetWindow(w) {
+    state.ref.zoom = { span: w.span, offset: w.offset };
+    drawRef();
+    refPanSync();
+  }
+  /* 확대 · 이동 단추와 슬라이더를 지금 구간에 맞춘다 — 그림만 다시 그리고 화면 전체는 다시 그리지 않는다 */
+  function refPanSync() {
+    const d = refData();
+    if (!d) return;
+    const m = refModel(d);
+    const w = refWindow(d, m);
+    const pos = document.getElementById('ta-position');
+    if (pos) {
+      pos.max = String(w.maxOffset);
+      pos.value = String(w.maxOffset - w.offset);
+      pos.disabled = w.maxOffset === 0;
+      pos.setAttribute('aria-valuetext', taStamp(d.tf, d.market)(m.t[w.from]) + '부터');
+    }
+    const latest = document.querySelector('[data-ta-latest]');
+    if (latest) latest.disabled = w.offset === 0;
+    const small = document.querySelector('#ta-chart-title small');
+    if (small) small.textContent = taBarUnit(d.tf) + ' · 봉 ' + (w.to - w.from + 1) + '개';
   }
 
   /** 찾기 — 앱과 같은 목록(카탈로그의 미국 · 한국 지수와 종목). 미리보기에는 그중 몇 개의 봉만 담았다 */
@@ -3320,7 +3343,7 @@ __TA_CSS__
       st.err = '미리보기에는 ' + DATA.ta.assets.map((x) => x.name).join(' · ') + '만 담았습니다. 앱에서는 목록의 모든 종목을 볼 수 있습니다.';
       return render();
     }
-    st.a = id; st.q = ''; st.err = null; st.cursor = null;
+    st.a = id; st.q = ''; st.err = null; st.cursor = null; st.zoom = null;
     render();
   }
 
@@ -3332,8 +3355,7 @@ __TA_CSS__
     const quick = TA_QUICK.map((id) => ta.list.find((x) => x.id === id)).filter(Boolean);
     const sug = st.q && st.q.trim() ? (() => { const h = refHits(); return taSuggestHtml(h.hits, h.codeOpt); })() : '';
     let html = '<div class="ta" style="--ta-up:var(--up);--ta-down:var(--down)">' +
-      '<div><div class="ta-head"><h1>' + esc(TA_TEXT.title) + '</h1>' + modeBadge() + '</div>' +
-      '<p class="ta-lede">' + esc(TA_TEXT.lede) + '</p></div>' +
+      '<div><div class="ta-head"><h1>' + esc(TA_TEXT.title) + '</h1>' + modeBadge() + '</div></div>' +
       '<div class="ta-pick">' +
       '<form class="ta-search" role="search" aria-label="종목 찾기"><label class="sr-only" for="ta-q">종목 이름 · 초성 · 코드</label>' +
       '<input id="ta-q" type="search" value="' + esc(st.q || '') + '" placeholder="종목 찾기 (테슬라, ㅌㅅㄹ, TSLA, 005930)" autocomplete="off" spellcheck="false" maxlength="20">' +
@@ -3342,8 +3364,7 @@ __TA_CSS__
       (st.err ? '<p class="ta-err" role="alert">' + esc(st.err) + '</p>' : '') +
       '<div>' + taQuickHtml(quick, st.a) + '</div>' +
       '<div class="ta-row"><div class="ta-seg" role="group" aria-label="봉 단위">' + ['4h', '1d'].map((k) =>
-        '<button type="button" data-ta-tf="' + k + '" aria-pressed="' + (st.tf === k) + '">' + taBarUnit(k) + '</button>').join('') + '</div>' +
-      '<p class="ta-hint">' + esc(TA_TEXT.searchHint) + '</p></div></div>';
+        '<button type="button" data-ta-tf="' + k + '" aria-pressed="' + (st.tf === k) + '">' + taBarUnit(k) + '</button>').join('') + '</div></div></div>';
     if (!d) return html + '<p class="ta-err" role="alert">이 항목의 봉을 담지 않았습니다.</p></div>';
 
     const m = refModel(d);
@@ -3364,21 +3385,26 @@ __TA_CSS__
         (change.abs > 0 ? '▲' : change.abs < 0 ? '▼' : '–') + ' ' + Math.abs(change.pct).toFixed(2) + '% <small>' + esc(change.label) + '</small></span>' : '') +
       '</div><p class="ta-src">' + (d.mode === 'DEMO' ? 'DEMO — 지어낸 값입니다. 실제 시세가 아닙니다.' : '출처 ' + esc(d.source.name) + ' · ' + d.source.delayMinutes + '분 지연 · 개인적·비상업적 범위에서 씁니다') + '</p></div>';
     if (mood) {
-      html += '<button type="button" class="ta-mood" data-go="fng"><span>' + (mood.market === 'us' ? '미국' : '한국') + ' 쫄탐지수 <b>' + Math.round(mood.score) + '</b> · ' + esc(mood.stage ? mood.stage.label : '') +
+      html += '<button type="button" class="ta-mood" data-go="home"><span>' + (mood.market === 'us' ? '미국' : '한국') + ' 쫄탐지수 <b>' + Math.round(mood.score) + '</b> · ' + esc(mood.stage ? mood.stage.label : '') +
         (!own && d.market === 'kr' ? '<small> 한국 쫄탐지수는 내지 않아 미국 것을 봅니다</small>' : '') + '</span><span aria-hidden="true">→</span></button>';
     }
-    html += '<section class="ta-sec" aria-labelledby="ta-now-title"><h2 id="ta-now-title">지금 상태 <small>마지막 ' + unit + ' 기준</small></h2>' +
-      '<div>' + taBoardHtml(taBoard(m)) + '</div>' +
-      '<details class="ta-howto"><summary>' + esc(TA_TEXT.techTitle) + ' — 보는 순서</summary><ol>' + TA_TEXT.techSteps.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol></details>' +
-      '<p class="ta-note">' + esc(TA_TEXT.techNote) + '</p></section>' +
-      '<section class="ta-sec" aria-labelledby="ta-chart-title"><h2 id="ta-chart-title">차트 <small>' + unit + ' · 봉 ' + (w.to - w.from + 1) + '개</small></h2>' +
-      '<div class="ta-ranges" role="group" aria-label="보이는 구간">' + TA_RANGES[d.tf].map((r) =>
-        '<button type="button" data-ta-range="' + r[0] + '" aria-pressed="' + (st.range === r[0]) + '">' + r[1] + '</button>').join('') + '</div>' +
-      '<p class="ta-read" aria-live="polite">' + esc(stamp(m.t[shown]) + ' · ' + taReadout(m, shown, price)) + '</p>' +
-      '<div class="ta-chart" id="ta-chart" tabindex="0" aria-label="차트 — 눌러서 봉을 짚습니다. 왼쪽 · 오른쪽 화살표로 옮깁니다."></div>' +
-      '<p class="ta-note">' + esc(TA_TEXT.markNote) + '</p></section>' +
-      '<details class="ta-fold"><summary>산출 방법</summary><dl>' + TA_TEXT.methods.map((x) => '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>').join('') +
-      '</dl><p class="ta-note">' + esc(TA_TEXT.notIncluded) + '</p></details></div>';
+    /* GPT 시안(#24 · #26)의 차례 — 성향 → '지금' 두 줄 → 숫자 줄 → 차트(신호 줄) → 시간 이동. 앱과 같은 마크업 (2026-11-28) */
+    html += '<section class="ta-sec" aria-labelledby="ta-chart-title"><h2 id="ta-chart-title">차트 <small>' + unit + ' · 봉 ' + (w.to - w.from + 1) + '개</small></h2>' +
+      '<div class="ta-seg" role="group" aria-label="기법 성향">' + TA_PROFILES.map((k) =>
+        '<button type="button" data-ta-profile="' + k + '" aria-pressed="' + (st.profile === k) + '">' + esc(TA_PROFILE_TEXT[k]) + '</button>').join('') + '</div>' +
+      '<p class="ta-zones">' + esc(TA_TEXT.profileText[st.profile]) + '</p>' +
+      (d.moodNote ? '<p class="ta-note" role="status">' + esc(d.moodNote) + '</p>' : '') +
+      '<p class="ta-zones ta-now">' + taNowHtml(taNowLines(m, st.profile)) + '</p>' +
+      '<div class="ta-pan"><button type="button" data-ta-zoom="out" aria-label="차트 축소">−</button><button type="button" data-ta-zoom="in" aria-label="차트 확대">＋</button>' +
+        '<small>' + esc(TA_TEXT.panHint) + '</small></div>' +
+      '<div class="ta-read" aria-live="polite">' + taQuoteHtml(m, shown, price, stamp) + '</div>' +
+      /* 그림은 .ta-draw 안만 바꾸고 손가락이 닿는 .ta-touch 는 그대로 — 앱과 같다 ("폰에서 차트 이동이 한칸씩밖에 안됌") */
+      '<div class="ta-chart" id="ta-chart" tabindex="0" aria-label="차트 — 눌러서 봉을 짚습니다. 왼쪽 · 오른쪽 화살표로 옮깁니다."><div class="ta-draw"></div><div class="ta-touch" aria-hidden="true"></div></div>' +
+      '<div class="ta-pan"><label for="ta-position">시간 이동</label>' +
+        '<input id="ta-position" type="range" min="0" max="' + w.maxOffset + '" step="1" value="' + (w.maxOffset - w.offset) + '"' + (w.maxOffset === 0 ? ' disabled' : '') +
+        ' aria-valuetext="' + esc(stamp(m.t[w.from])) + '부터">' +
+        '<button type="button" data-ta-latest' + (w.offset === 0 ? ' disabled' : '') + '>최근 봉</button></div>' +
+      '<p class="ta-note">' + esc(TA_TEXT.techNote) + '</p></section></div>';
     return html;
   }
 
@@ -3390,28 +3416,30 @@ __TA_CSS__
     if (!box || !d) { refLayout = null; return; }
     const m = refModel(d);
     const w = refWindow(d, m);
+    const board = taBoard(m, undefined, state.ref.profile);
     const out = taChartHtml(m, {
-      from: w.from, to: w.to, width: Math.floor(box.clientWidth), price: taPrice(d.precision), mark: taBoard(m).mark,
+      from: w.from, to: w.to, width: Math.floor(box.clientWidth), price: taPrice(d.precision), mark: board.mark,
+      signals: board.signals, profileText: TA_PROFILE_TEXT[state.ref.profile],
       date: taAxisDate(d.tf, w.to - w.from + 1, d.market), title: d.name + ' ' + taBarUnit(d.tf),
     });
-    box.innerHTML = out.html;
+    box.querySelector('.ta-draw').innerHTML = out.html;
     refLayout = out.layout;
     if (state.ref.cursor !== null) refCross(state.ref.cursor, false);
   }
 
-  /* 누른 봉의 숫자 — 앱과 같은 taCrossSvg 를 그림 안 '.ta-crossg' 에 넣는다 */
+  /* 누른 봉 — 앱과 같은 taCrossSvg(세로 · 가로 점선)를 그림 안 '.ta-crossg' 에, 숫자는 위 줄(taQuoteHtml)에 */
   function refCross(i, update) {
     const box = document.getElementById('ta-chart');
     const g = box && box.querySelector('.ta-crossg');
     if (!g || !refLayout) return;
     const d = refData();
     const m = refModel(d);
-    g.innerHTML = i === null ? '' : taCrossSvg(m, refLayout, i, { price: taPrice(d.precision), stamp: taStamp(d.tf, d.market) });
+    g.innerHTML = i === null ? '' : taCrossSvg(m, refLayout, i);
     state.ref.cursor = i;
     if (update === false) return;
     const shown = i === null ? refLayout.to : i;
     const read = document.querySelector('.ta-read');
-    if (read) read.textContent = taStamp(d.tf, d.market)(m.t[shown]) + ' · ' + taReadout(m, shown, taPrice(d.precision));
+    if (read) read.innerHTML = taQuoteHtml(m, shown, taPrice(d.precision), taStamp(d.tf, d.market));
   }
 
   function refPointer(e, down) {
@@ -4160,14 +4188,16 @@ __TA_CSS__
   }
   const CONTRIB_GLYPH = { 1: '▲', '-1': '▼', 0: '' };
 
-  function viewFng() {
+  /* factorsOnly — 홈 '지수 분석 보기' 가 펼치는 부분(기여도부터). 앱 FngFactors 와 같다 (2026-11-28 GPT 시안) */
+  function viewFng(factorsOnly) {
     const s = snap();
     const m = state.fngMarket;
     const f = (s.sections.fng.data || []).find((x) => x.market === m);
     const d = DATA.details[m];
     if (!f) return '<p style="padding:20px">데이터가 없습니다.</p>';
 
-    const cutoff = Date.now() - RANGE_MS[state.range];
+    /* 기간의 끝은 점수를 낸 시각 — 미리보기처럼 멈춘 자료에서도 같은 구간을 본다 (앱 FngFactors 와 같다) */
+    const cutoff = (Date.parse(f.computedAt) || Date.now()) - RANGE_MS[state.range];
     const scorePts = d.history.filter((p) => p.t >= cutoff && p.v !== null);
     /* 3년·10년은 하루 단위로 그리면 세로줄 뭉치가 되어 흐름이 보이지 않는다 */
     const smooth = state.range === '3Y' || state.range === '10Y';
@@ -4204,6 +4234,7 @@ __TA_CSS__
     const totalWeight = Math.max(1, f.components.reduce((a, c) => a + c.weight, 0));
 
     return (
+      (factorsOnly ? '' : (
       '<div class="detail-head"><div style="display:flex;align-items:center;gap:8px;min-width:0">' +
       '<button type="button" class="backbtn" data-go="home" aria-label="뒤로">←</button>' +
       '<h1>' + MARKET_LABEL[m] + ' 투자심리 상세</h1></div>' + modeBadge() + '</div>' +
@@ -4228,7 +4259,7 @@ __TA_CSS__
       ' · ' + esc(kFull(f.computedAt)) + ' 산출</p>' +
       '</div></div>' +
       stageStrip(f.score) +
-      '</div></section>' +
+      '</div></section>')) +
 
       /* 기여도 — '오늘 왜 움직였나'. 홈의 '이유 보기' 가 오는 곳이라 요약 바로 아래 (앱과 같은 차례, 2026-11-26) */
       '<section class="block"><div class="block-head"><h2>점수 상승·하락 기여도</h2></div>' +
@@ -4690,41 +4721,24 @@ __TA_CSS__
     crypto: 'KOSPI 나 S&P 500 같은 공식 지수는 크립토에 없습니다. 대신 시장 전체 크기를 재는 값들을 놓았습니다.',
   };
 
+  /* 지수 한 줄 (2026-11-28 GPT 시안) — 앱 MarketIndexBoard IndexRow 와 같은 마크업 */
   function indexRow(item, q) {
-    const un = !q || q.price === null;
-    const col = q ? dirColor(q.changePct) : 'var(--subtle)';
+    const available = !!q && isNum(q.price);
+    const change = q ? q.changePct : null;
+    const color = dirColor(change);
     const delay = q && q.meta.sources[0] ? q.meta.sources[0].delayMinutes : null;
-    return (
-      '<li style="border-bottom:1px solid var(--border)">' +
-      '<div style="display:flex;align-items:center;gap:8px;padding:12px 12px">' +
-      '<div style="min-width:0;flex:1">' +
-      '<div style="font-size:15px;line-height:1.35;font-weight:700;white-space:nowrap;color:var(--fg-strong)">' + esc(item.name) + '</div>' +
-      '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-top:2px;font-size:11.5px;color:var(--subtle)">' +
-      '<span class="tnum">' + esc(item.symbol) + '</span>' +
-      /* 장 상태는 적지 않는다 — 시장별로 묶인 판이라 열네 줄에 같은 '마감' 이 되풀이된다 */
-      (q ? '<span>· 기준 ' + esc(kTime(q.meta.asOf)) + '</span>' + statusNote(null, q.meta.freshness, delay) : '') +
-      '</div></div>' +
-      (un ? '' : sparkline(q.spark, col === 'var(--subtle)' ? 'var(--accent)' : col, 56, 22, false)) +
-      '<div style="flex-shrink:0;text-align:right">' +
-      (un
-        ? '<div style="font-size:13px;font-weight:600;color:var(--warn)">' + NO + '</div>'
-        : '<div class="tnum" style="font-size:15px;font-weight:700;line-height:1.2;white-space:nowrap;color:var(--fg-strong)">' + esc(fmtValue(q.price, q)) + '</div>' +
-          '<div class="tnum" style="margin-top:2px;font-size:12.5px;font-weight:600;color:' + col + '">' + dirGlyph(q.changePct) + ' ' + esc(fmtPct(q.changePct)) +
-          '<span class="sr">' + dirLabel(q.changePct) + '</span></div>') +
-      '</div>' +
-      '</div>' +
-      // 기준점 — "3,714" 라는 숫자는 언제를 100 으로 놓았는지 알아야 읽힌다
-      (item.baseline
-        ? '<p style="margin:0;padding:0 12px 8px;font-size:11.5px;line-height:1.7;word-break:keep-all;color:var(--subtle)">' +
-          '<b style="color:var(--muted)">기준 · </b>' + esc(item.baseline) + '</p>'
-        : '') +
-      (un
-        ? '<p style="margin:0;padding:0 12px 8px;font-size:11.5px;line-height:1.7;word-break:keep-all;color:var(--warn)">' +
-          esc((q && q.unavailableReason) || '값을 받지 못했습니다.') + '</p>'
-        : '') +
-      '</li>'
-    );
+    return '<li class="quote-row"><div class="quote-main"><div class="quote-name"><strong>' + esc(item.name) +
+      '</strong><small class="tnum">' + esc(item.symbol) + '</small></div><div class="quote-spark">' +
+      (available ? sparkline(q.spark, color === 'var(--subtle)' ? 'var(--accent)' : color, 56, 22, false) : '') + '</div><div class="quote-value"><strong class="tnum">' +
+      (available ? esc(fmtValue(q.price, q)) : NO) + '</strong><small class="tnum" style="color:' + (available ? color : 'var(--warn)') + '">' +
+      (available && isNum(change) ? dirGlyph(change) + ' ' + esc(fmtPct(change)) + '<span class="sr">' + dirLabel(change) + '</span>' : '—') + '</small></div></div>' +
+      (available ? '' : '<p style="color:var(--warn)">' + esc((q && q.unavailableReason) || '값을 받지 못했습니다.') + '</p>') +
+      (q ? statusNote(null, q.meta.freshness, delay) : '') +
+      '<details><summary>지수 정보</summary>' +
+      (q ? '<p>기준 시각 · ' + esc(kTime(q.meta.asOf)) + '</p>' : '') +
+      (item.baseline ? '<p>' + esc(item.baseline) + '</p>' : '') + '</details></li>';
   }
+
 
   /**
    * 두 화면은 각자 탭이다.
@@ -4913,42 +4927,121 @@ __TA_CSS__
     );
   }
 
-  function viewIndices() {
-    return head('시장 지수', '시장 전체를 한 숫자로 재는 값입니다. 개별 종목은 각 시장 화면과 관심목록에 있습니다.') + marketIndexBoard();
+  /* ---------------- 홈 '시장 지수' 판 (2026-11-28, GPT 시안 #24) ----------------
+     앱 src/components/market/MarketDesk.tsx 와 같은 마크업 · 같은 CSS(src/app/desk.css) · 같은 계산(src/lib/desk.mjs).
+     '지수' 탭과 예전 홈을 이 한 화면으로 합쳤다. 불 그림은 미리보기에서는 영상 대신 정지 화면만 담는다(파일 크기). */
+  __DESK_LIB__
+
+  let showMoodFactors = false;
+  const deskPointDate = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const deskAxisDate = (t) => new Date(t).toISOString().slice(0, 10).replaceAll('-', '.');
+  let deskPoints = [];
+
+  function deskWeatherHtml(score) {
+    const kind = deskWeather(score);
+    if (!kind) return '';
+    return '<div class="home-weather" aria-hidden="true" style="--extent:' + deskExtent(score) + '">' +
+      (kind === 'frost' ? deskFrostSvg() : '<div class="hearth-window"></div>') + '</div>';
   }
+
+  function viewIndices() {
+    const section = snap().sections.fng;
+    const f = (section.data || []).find((x) => x.market === 'us') || null;
+    const valid = !!f && isNum(f.score);
+    const score = valid ? Math.round(f.score) : null;
+    const d = DATA.details.us;
+    const hist = d && f ? deskHistory(d.history, Date.parse(f.computedAt) || Date.now()) : null;
+    deskPoints = hist ? hist.points : [];
+    const comparison = [['전일', 'deltaDay'], ['1주', 'deltaWeek'], ['1개월', 'deltaMonth']].map(([label, key]) =>
+      '<div><dt>' + label + ' 대비</dt><dd>' + (valid && isNum(f[key]) ? esc(fmtSigned(f[key], 1)) + '점' : '—') + '</dd></div>').join('');
+    let chart = '<p class="market-caption">' + esc(DESK_TEXT.noHistory) + '</p>';
+    if (hist) {
+      const line = hist.points.map((p) => p.x + ',' + p.y).join(' ');
+      chart = '<figure><svg viewBox="0 0 ' + DESK_CHART.w + ' ' + DESK_CHART.h + '" preserveAspectRatio="none" role="img" aria-label="최근 1년 미국 쫄탐지수, 0점에서 100점 척도" data-probe="desk" tabindex="0">' +
+        '<defs><linearGradient id="m-fill" x2="0" y2="1"><stop stop-color="var(--tone)" stop-opacity=".32"/><stop offset="1" stop-color="var(--tone)" stop-opacity=".02"/></linearGradient></defs>' +
+        '<path d="M0 4H' + DESK_CHART.w + ' M0 54H' + DESK_CHART.w + ' M0 104H' + DESK_CHART.w + '" fill="none" stroke="var(--border)" stroke-dasharray="3 5"/>' +
+        '<polygon points="0,104 ' + line + ' ' + DESK_CHART.w + ',104" fill="url(#m-fill)"/><polyline points="' + line + '" stroke="var(--tone)" vector-effect="non-scaling-stroke" stroke-width="2" fill="none"/></svg>' +
+        '<figcaption class="market-axis"><span>' + deskAxisDate(hist.first) + '</span><span>' + deskAxisDate(hist.last) + '</span></figcaption></figure>';
+    }
+    const trend = f && f.overlayNow && f.overlayNow.trend;
+    return '<section class="market-desk" style="--tone:' + scoreColor(valid ? f.score : null) + ';--position:' + (valid ? f.score : 50) + '%"><h1>' + esc(DESK_TEXT.title) + '</h1>' +
+      '<div class="market-summary"><section class="market-reading" aria-label="' + esc(DESK_TEXT.moodTitle) + '">' + deskWeatherHtml(score) +
+      '<h2>' + esc(DESK_TEXT.moodTitle) + '</h2><div class="market-number"><b>' + (score === null ? '—' : score) + '</b><small>/ 100</small><span class="market-stage">' + (valid ? esc(f.stage ? f.stage.label : '') : '산출 불가') + '</span></div>' +
+      '<div class="market-scale" aria-hidden="true">' + (valid ? '<i></i>' : '') + '</div><div class="market-ends"><span>극단적 공포</span><span>극단적 탐욕</span></div>' +
+      (!valid && f && f.unavailableReason ? '<p class="market-caption">' + esc(f.unavailableReason) + '</p>' : '') +
+      '<dl class="market-comps">' + comparison + '</dl></section>' +
+      '<section class="market-history" aria-label="' + esc(DESK_TEXT.historyTitle) + '"><div class="market-chart-head"><h2>' + esc(DESK_TEXT.historyTitle) + '</h2><span class="market-caption">' + esc(DESK_TEXT.historyRange) + (section.status === 'stale' ? ' · 이전 값' : '') + '</span></div>' + chart +
+      '<footer><span class="market-caption">' + (trend && isNum(trend.gapPct) ? esc(trend.name) + ' · ' + trend.maDays + '거래일 평균보다 ' + Math.abs(trend.gapPct).toFixed(1) + '% ' + (trend.above ? '위' : '아래') : esc(DESK_TEXT.noTrend)) + '</span>' +
+      '<button type="button" data-mood-fold="toggle" aria-expanded="' + showMoodFactors + '" aria-controls="home-factors">' + esc(showMoodFactors ? DESK_TEXT.factorsClose : DESK_TEXT.factorsOpen) + '</button></footer></section></div>' +
+      '<div id="home-factors">' + (showMoodFactors ? (state.fngMarket = 'us', viewFng(true)) : '') + '</div>' +
+      '<h2 class="board-heading">' + esc(DESK_TEXT.boardTitle) + '</h2>' + marketIndexBoard() + '</section>';
+  }
+
+  /* 1년 흐름 위 점 하나 — 앱 MarketDesk History 와 같다(가리킨 날 · 화살표 · Esc) */
+  let deskActive = -1;
+  function deskProbe(svg, i) {
+    const fig = svg.closest('figure');
+    if (!fig) return;
+    fig.querySelectorAll('.point-dot,.point-tip').forEach((x) => x.remove());
+    deskActive = i;
+    if (i < 0 || !deskPoints[i]) return;
+    const p = deskPoints[i];
+    const left = (p.x / DESK_CHART.w) * 100, top = (p.y / DESK_CHART.h) * 100;
+    fig.insertAdjacentHTML('beforeend', '<i class="point-dot" style="left:' + left + '%;top:' + top + '%"></i>' +
+      '<output class="point-tip" style="left:' + Math.max(12, Math.min(88, left)) + '%;top:' + top + '%">' + esc(deskPointDate.format(p.t)) + ' · ' + p.v.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + '점</output>');
+  }
+  function deskPointer(e) {
+    const svg = e.target.closest && e.target.closest('svg[data-probe="desk"]');
+    if (!svg || !deskPoints.length) return;
+    const r = svg.getBoundingClientRect();
+    if (r.width) deskProbe(svg, deskNearest(deskPoints, ((e.clientX - r.left) / r.width) * DESK_CHART.w));
+  }
+  document.addEventListener('pointermove', deskPointer);
+  document.addEventListener('pointerdown', deskPointer);
+  document.addEventListener('pointerout', (e) => {
+    const svg = e.target.closest && e.target.closest('svg[data-probe="desk"]');
+    if (svg && e.pointerType === 'mouse' && !svg.contains(e.relatedTarget)) deskProbe(svg, -1);
+  });
+  document.addEventListener('focusin', (e) => { if (e.target.matches && e.target.matches('svg[data-probe="desk"]')) deskProbe(e.target, deskPoints.length - 1); });
+  document.addEventListener('focusout', (e) => { if (e.target.matches && e.target.matches('svg[data-probe="desk"]')) deskProbe(e.target, -1); });
+  document.addEventListener('keydown', (e) => {
+    const svg = e.target.closest && e.target.closest('svg[data-probe="desk"]');
+    if (!svg) return;
+    if (e.key === 'Escape') return deskProbe(svg, -1);
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const cur = deskActive < 0 ? deskPoints.length - 1 : deskActive;
+    deskProbe(svg, Math.max(0, Math.min(deskPoints.length - 1, cur + (e.key === 'ArrowLeft' ? -1 : 1))));
+  });
 
   function viewBasics() {
     return head('생활 경제 지수',
       '시세가 아니라 살림살이의 크기를 재는 숫자들입니다. <b>한국·중국·일본·미국</b>을 나란히 놓았습니다.') + basicsBoard();
   }
 
+  /* 시장별 시세 — 전체 · 국내 · 미국, 기본순 · 상승률순 · 하락률순 (2026-11-28 GPT 시안). 앱 MarketIndexBoard 와 같다 */
+  let boardMarket = 'all';
+  let boardSort = 'default';
   function marketIndexBoard() {
-    const sn = snap();
-    const data = sn.sections.quotes.data || {};
-    const cat = DATA.indices || { us: [], kr: [], crypto: [] };
-
+    const data = snap().sections.quotes.data || {};
+    const cat = DATA.indices || {};
+    const markets = INDEX_MARKETS.filter((m) => boardMarket === 'all' || boardMarket === m);
     return (
-      '<div style="padding:12px"><div class="idxgrid">' +
-      INDEX_MARKETS.map((m) => {
+      '<div class="quote-tools"><div role="group" aria-label="시장 선택">' + DESK_BOARD_MARKETS.map(([k, label]) =>
+        '<button type="button" data-board-market="' + k + '" aria-pressed="' + (k === boardMarket) + '">' + label + '</button>').join('') + '</div>' +
+      '<select aria-label="시장별 시세 정렬" data-board-sort>' + DESK_BOARD_SORTS.map(([k, label]) =>
+        '<option value="' + k + '"' + (k === boardSort ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></div>' +
+      '<div class="quote-grid">' + markets.map((m) => {
         const byId = new Map((data[m] || []).map((x) => [x.id, x]));
-        return (
-          '<section class="card" style="overflow:hidden" aria-labelledby="idx-' + m + '">' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--border);padding:8px 12px;background:color-mix(in srgb,' + mkColor(m) + ' 8%,transparent)">' +
-          '<h2 id="idx-' + m + '" style="margin:0;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700">' +
-          // 색은 훑기용 표식일 뿐이고, 어느 시장인지는 옆의 글자가 말한다
-          '<span aria-hidden="true" style="display:block;width:8px;height:8px;border-radius:99px;background:' + mkColor(m) + '"></span>' +
-          '<span style="color:' + mkColor(m) + '">' + MARKET_LABEL[m] + '</span></h2>' +
+        const items = deskSort(cat[m] || [], boardSort, (id) => (byId.get(id) ? byId.get(id).changePct : null));
+        return '<section class="quote-board" aria-labelledby="idx-' + m + '"><header><h2 id="idx-' + m + '">' + MARKET_LABEL[m] + '</h2>' +
           // 한국은 시장 화면이 없다. 없는 곳으로 가는 문을 그리지 않는다.
-          (MARKETS.indexOf(m) >= 0 ? '<button type="button" class="linkbtn" data-go-region="' + m + '">시장 화면 →</button>' : '') + '</div>' +
-          '<p style="margin:0;padding:8px 12px;font-size:11.5px;line-height:1.7;word-break:keep-all;color:var(--subtle)">' + esc(GROUP_NOTE[m]) + '</p>' +
-          '<ul style="list-style:none;margin:0;padding:0;border-top:1px solid var(--border)">' +
-          (cat[m] || []).map((item) => indexRow(item, byId.get(item.id))).join('') +
-          '</ul></section>'
-        );
-      }).join('') +
-      '</div></div>' +
+          (MARKETS.indexOf(m) >= 0 ? '<button type="button" class="linkbtn" data-go-region="' + m + '">시장 화면 →</button>' : '') +
+          '</header><p class="quote-note">' + esc(GROUP_NOTE[m]) + '</p><div class="quote-columns" aria-hidden="true"><span>지수명</span><span>추이</span><span>현재가 · 등락률</span></div><ul>' +
+          items.map((item) => indexRow(item, byId.get(item.id))).join('') + '</ul></section>';
+      }).join('') + '</div>' +
 
-      '<div style="padding:0 12px"><div class="card" style="padding:12px">' +
+      '<div style="margin-top:20px"><div class="card" style="padding:12px">' +
       '<h2 style="margin:0;font-size:13px;font-weight:700;color:var(--fg-strong)">지수 숫자를 읽는 법</h2>' +
       '<ul style="list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:12.5px;line-height:1.7;word-break:keep-all;color:var(--muted)">' +
       [
@@ -4965,12 +5058,12 @@ __TA_CSS__
 
   const NAV = [
     { id: 'home', label: '홈', icon: icon('M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z') },
-    { id: 'indices', label: '지수', icon: icon('M3 17.5 9 11l4 4 8-8.5M15 6.5h6v6') },
+    /* '지수' 탭은 2026-11-28 홈 '시장 지수' 판으로 합쳤다 (GPT 시안 #24) */
     { id: 'ref', label: '차트', icon: icon('M7 3v18M17 3v18M5 7h4v8H5zM15 9h4v6h-4z') },
     { id: 'basics', label: '생활', icon: icon('M4 8h16l-1.3 11.1a1 1 0 0 1-1 .9H6.3a1 1 0 0 1-1-.9zM9 8V5.5a3 3 0 0 1 6 0V8') },
     { id: 'calendar', label: '캘린더', icon: icon('M4 6h16v15H4zM4 10h16M8 3v4M16 3v4') },
     { id: 'indicators', label: '경제지표', icon: icon('M4 20V11M10 20V4M16 20v-7M22 20V8') },
-    { id: 'fng', label: '심리 상세', icon: icon('M12 21a9 9 0 1 0-9-9M12 12l5-3M3 12h3M12 3v3') },
+    /* '심리 상세' 탭도 뺐다 — 홈 '지수 분석 보기' 가 같은 내용을 펼친다 */
     { id: 'plaza', label: '광장', icon: icon('M4 5h16v10H9l-5 4zM8 9h8M8 12h5') },
   ];
 
@@ -5033,10 +5126,13 @@ __TA_CSS__
     document.documentElement.setAttribute('data-cm', state.colorMode);
     document.getElementById('statusbar').innerHTML = statusBar();
     /* 하단 탭으로 갈 수 있는 화면은 길을 잃지 않는다. 나머지에만 붙인다. */
-    const TAB_VIEWS = ['home', 'indices', 'ref', 'basics', 'calendar', 'fng', 'plaza'];
+    const TAB_VIEWS = ['home', 'ref', 'basics', 'calendar', 'plaza'];
+    /* 바닥 색을 쫄탐지수 구간에 — 앱 ClimateBody 와 같다 */
+    const climateMood = snapshotMood(snap());
+    document.body.dataset.climate = deskClimate(climateMood ? climateMood.score : null);
     const needsBack = TAB_VIEWS.indexOf(state.view) < 0;
     const v = {
-      home: viewHome,
+      home: viewIndices,
       indices: viewIndices,
       futures: viewFutures,
       basics: viewBasics,
@@ -5090,6 +5186,12 @@ __TA_CSS__
   /* 이벤트                                                                  */
   /* ====================================================================== */
 
+  document.addEventListener('change', (e) => {
+    if (!e.target.matches || !e.target.matches('[data-board-sort]')) return;
+    boardSort = e.target.value;
+    render();
+    const sel = document.querySelector('[data-board-sort]'); if (sel) sel.focus({ preventScroll: true });
+  });
   document.addEventListener('click', (e) => {
     /* 큰 창 — 바깥을 누르면 닫는다. 다른 처리보다 먼저 본다. */
     if (e.target.classList && e.target.classList.contains('cmodal-back')) return closeZoom();
@@ -5115,11 +5217,23 @@ __TA_CSS__
     if (d.zoomClose) { e.preventDefault(); return closeZoom(); }
 
     /* 없앤 화면으로 가려 하면 대신 갈 곳으로 넘긴다 */
-    if (d.go === 'market') { state.view = 'indices'; window.scrollTo({ top: 0, behavior: 'instant' }); return render(); }
+    if (d.go === 'market') { state.view = 'home'; window.scrollTo({ top: 0, behavior: 'instant' }); return render(); }
     if (d.go === 'risk') { state.view = 'indicators'; state.indView = 'risk'; window.scrollTo({ top: 0, behavior: 'instant' }); return render(); }
     if (d.go) { state.view = d.go; window.scrollTo({ top: 0, behavior: 'instant' }); return render(); }
+    /* 홈 '지수 분석 보기' — 심리 상세의 기여도부터를 홈 안에서 펼친다 (2026-11-28 GPT 시안) */
+    if (d.moodFold) {
+      showMoodFactors = !showMoodFactors; render();
+      const b = document.querySelector('[data-mood-fold]'); if (b) b.focus({ preventScroll: true });
+      return;
+    }
+    if (d.boardMarket) {
+      boardMarket = d.boardMarket; render();
+      const b = document.querySelector('[data-board-market="' + boardMarket + '"]'); if (b) b.focus({ preventScroll: true });
+      return;
+    }
+    /* '심리 상세 →' 같은 문은 홈의 '지수 분석' 으로 — 심리 상세 탭을 홈에 합쳤다 */
     if (d.goFng) {
-      state.fngMarket = d.goFng; state.view = 'fng'; state.openComp = null; window.scrollTo({ top: 0, behavior: 'instant' }); render();
+      state.fngMarket = 'us'; showMoodFactors = true; state.view = 'home'; state.openComp = null; window.scrollTo({ top: 0, behavior: 'instant' }); render();
       /* 홈의 '이유 보기' — 기여도 절(앱의 #fng-contrib-title)까지 바로 내려 준다. 상태바에 가리지 않게 그 높이만큼 덜 */
       /* 홈의 두 칩 — '점수 추이'(앱의 #fng-chart-title) 차트로. 거기에 두 가지가 겹쳐 그려져 있다 */
       const GO_TO_TITLE = { contrib: '점수 상승·하락 기여도', chart: '점수 추이' };
@@ -5130,7 +5244,7 @@ __TA_CSS__
       }
       return;
     }
-    if (d.taTf) { state.ref.tf = d.taTf; state.ref.range = TA_DEFAULT_RANGE[d.taTf]; state.ref.cursor = null; return render(); }
+    if (d.taTf) { state.ref.tf = d.taTf; state.ref.cursor = null; state.ref.zoom = null; return render(); }
     if (d.taPick) return refPick(d.taPick);
     if (d.taCode) {
       const hit = DATA.ta.list.find((x) => String(x.code).toUpperCase() === d.taCode);
@@ -5138,7 +5252,19 @@ __TA_CSS__
       state.ref.err = 'DEMO 에서는 목록에 있는 지수 · 종목만 볼 수 있습니다. 코드로 찾기는 실데이터(LIVE)에서 됩니다.';
       return render();
     }
-    if (d.taRange) { state.ref.range = d.taRange; state.ref.cursor = null; return render(); }
+    if (d.taZoom) {
+      const rd = refData();
+      if (!rd) return;
+      const rm = refModel(rd);
+      return refSetWindow(taZoom(rm.n, refWindow(rd, rm), d.taZoom === 'in' ? 0.8 : 1.25, 1));
+    }
+    if (d.taLatest !== undefined) {
+      const rd = refData();
+      if (!rd) return;
+      const rm = refModel(rd);
+      return refSetWindow(taWindow(rm.n, refWindow(rd, rm).span, 0));
+    }
+    if (d.taProfile) { state.ref.profile = TA_PROFILES.includes(d.taProfile) ? d.taProfile : TA_DEFAULT_PROFILE; return render(); }
     if (d.goRegion !== undefined) { state.region = d.goRegion; state.view = 'marketRegion'; window.scrollTo({ top: 0, behavior: 'instant' }); return render(); }
     if (d.region) { state.region = d.region; return render(); }
     if (d.goRisk !== undefined) { state.view = 'indicators'; state.indView = 'risk'; window.scrollTo({ top: 0, behavior: 'instant' }); return render(); }
@@ -5464,8 +5590,59 @@ __TA_CSS__
     state.ref.err = '찾는 종목이 없습니다. 미국은 TSLA, 한국은 005930 처럼 코드로도 찾을 수 있습니다.';
     render();
   });
-  document.addEventListener('pointerdown', (e) => refPointer(e, true));
-  document.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'mouse') refPointer(e, false); });
+  /* 옆으로 끌면 이동(앱과 같은 taPan), 끌지 않고 떼면 그 봉의 숫자 (2026-11-28) */
+  let refDrag = null;
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest || !e.target.closest('#ta-chart') || !refLayout) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const rd = refData();
+    refDrag = { id: e.pointerId, x0: e.clientX, w0: refWindow(rd, refModel(rd)), moved: false };
+    // 손가락 · 펜은 처음부터 바뀌지 않는 칸이 붙잡는다 — 다시 그려도 움직임이 끊기지 않게
+    if (e.pointerType !== 'mouse' && e.target.closest('#ta-chart').setPointerCapture) e.target.closest('#ta-chart').setPointerCapture(e.pointerId);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (refDrag && refDrag.id === e.pointerId && refLayout) {
+      const dx = e.clientX - refDrag.x0;
+      if (!refDrag.moved && Math.abs(dx) > 6) refDrag.moved = true;
+      if (refDrag.moved) {
+        const svg = document.querySelector('#ta-chart svg');
+        const px = svg ? (svg.getBoundingClientRect().width / refLayout.W) * refLayout.step : 0;
+        const rd = refData();
+        if (px > 0 && rd) refSetWindow(taPan(refModel(rd).n, refDrag.w0, Math.round(dx / px)));
+        return;
+      }
+    }
+    if (e.pointerType === 'mouse') refPointer(e, false);
+  });
+  document.addEventListener('pointerup', (e) => {
+    const dr = refDrag;
+    refDrag = null;
+    if (dr && dr.id === e.pointerId && !dr.moved) refPointer(e, true);
+  });
+  document.addEventListener('pointercancel', () => { refDrag = null; });
+  /* 휠로 확대 · 축소 — 차트 위에서만, 가리킨 봉이 그 자리에 머문다 */
+  document.addEventListener('wheel', (e) => {
+    const chartBox = e.target.closest && e.target.closest('#ta-chart');
+    const svg = chartBox && chartBox.querySelector('svg');
+    if (!svg || !refLayout) return;
+    const delta = e.deltaY || e.deltaX;
+    if (!delta) return;
+    e.preventDefault();
+    const rd = refData();
+    const rm = refModel(rd);
+    const w = refWindow(rd, rm);
+    const rect = svg.getBoundingClientRect();
+    const anchor = Math.max(0, Math.min(1, (((e.clientX - rect.left) * refLayout.W) / rect.width - refLayout.L) / (w.span * refLayout.step)));
+    refSetWindow(taZoom(rm.n, w, Math.exp(Math.max(-0.5, Math.min(0.5, delta * (e.deltaMode === 1 ? 16 : 1) * 0.003))), anchor));
+  }, { passive: false });
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'ta-position') return;
+    const rd = refData();
+    if (!rd) return;
+    const rm = refModel(rd);
+    const w = refWindow(rd, rm);
+    refSetWindow(taWindow(rm.n, w.span, w.maxOffset - Number(e.target.value)));
+  });
   document.addEventListener('pointerout', (e) => {
     if (e.pointerType !== 'mouse' || state.ref.cursor === null || !e.target.closest) return;
     const box = e.target.closest('#ta-chart');

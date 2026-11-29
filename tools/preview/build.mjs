@@ -158,6 +158,19 @@ function inlineModule(rel) {
   return `const { ${names.join(', ')} } = (() => {\n${src.replace(/^export /gm, '')}\nreturn { ${names.join(', ')} };\n})();`;
 }
 
+/**
+ * 홈 '시장 지수' 판의 CSS — 앱의 /climate/*.webp 주소를 data: 로 바꿔 한 파일에 담는다.
+ * 불 영상(fire.webm, 1.5MB)은 담지 않는다 — 미리보기는 정지 화면(film-still)만 쓴다.
+ */
+function deskCss() {
+  const css = fs.readFileSync(path.join(HERE, '../../src/app/desk.css'), 'utf8');
+  return css.replace(/url\(\/climate\/([\w-]+\.webp)\)/g, (_, name) => {
+    const file = path.join(HERE, '../../public/climate', name);
+    if (!fs.existsSync(file)) throw new Error(`홈 그림이 없습니다: public/climate/${name}`);
+    return `url(data:image/webp;base64,${fs.readFileSync(file).toString('base64')})`;
+  });
+}
+
 /** 종목 차트 — 미리보기에 봉을 담는 항목(앱의 '자주 보는 종목' 과 같다). 일봉 · 4시간봉 둘 다 */
 const TA_PREVIEW = ['spx', 'ndx', 'kospi', 'tsla', 'nvda', 'samsung'];
 
@@ -203,6 +216,8 @@ async function main() {
     for (const tf of ['1d', '4h']) {
       const r = await j(`/api/ta?a=${id}&tf=${tf}`);
       if (!r?.bars?.length) throw new Error(`종목 차트 봉이 비었습니다: ${id} ${tf}`);
+      // 종목 쫄탐의 재료(미국 쫄탐지수 일별) — 빠지면 점수가 비므로 조용히 넘기지 않는다
+      if (!r?.mood?.t?.length) throw new Error(`종목 차트에 시장 쫄탐지수가 없습니다: ${id} ${tf} (${r?.moodNote ?? '까닭 없음'})`);
       ta.bars[`${id}:${tf}`] = r;
       if (tf === '1d') ta.assets.push({ id, name: r.name, market: r.market, code: r.code });
     }
@@ -292,6 +307,9 @@ async function main() {
     // 쫄탐광장 — 앱과 같은 CSS · 같은 문구 함수 (2026-11-26)
     .replace('__PLAZA_CSS__', () => fs.readFileSync(path.join(HERE, '../../src/app/plaza.css'), 'utf8'))
     .replace('__TA_CSS__', () => fs.readFileSync(path.join(HERE, '../../src/app/ta.css'), 'utf8'))
+    // 홈 '시장 지수' 판 (2026-11-28 GPT 시안) — 같은 CSS · 같은 계산. 그림은 public/climate 를 data: 로 넣는다
+    .replace('__DESK_CSS__', () => deskCss())
+    .replace('__DESK_LIB__', () => inlineModule('../../src/lib/desk.mjs'))
     .replace('__TA_LIB__', () => inlineModule('../../src/lib/ta.mjs'))
     .replace('__TA_CHART__', () => inlineModule('../../src/lib/taChart.mjs'))
     .replace('__PLAZA_TEXT__', () => fs.readFileSync(path.join(HERE, '../../src/lib/plazaText.mjs'), 'utf8').replace(/^export /gm, ''))

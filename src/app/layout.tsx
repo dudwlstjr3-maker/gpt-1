@@ -3,6 +3,7 @@ import './globals.css';
 import { SettingsProvider } from '@/components/providers/SettingsProvider';
 import { DataProvider } from '@/components/providers/DataProvider';
 import { AppShell } from '@/components/nav/AppShell';
+import { ClimateBody } from '@/components/market/ClimateBody';
 
 export const metadata: Metadata = {
   title: '쫄탐일보 — 쫄리나, 탐나나',
@@ -47,6 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <SettingsProvider>
           <DataProvider>
+            <ClimateBody />
             <AppShell>{children}</AppShell>
           </DataProvider>
         </SettingsProvider>

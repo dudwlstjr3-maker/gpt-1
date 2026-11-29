@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import {
   sma, ema, rsi, supertrend, obvOsc, pivots, rsiDivergence, toFourHour, trendForBars,
   taModel, taSummary, taTally, taTallyText, taReadout, rsiZone, taParseCode, techEvents, techNow, taSearch, taBoard,
-  TA_TREND_DAYS, TA_TEXT, TA_RANGES, TA_DEFAULT_RANGE,
+  moodForBars, pctRank, taScore, taSignals, obvCausal, taWindow, taZoom, taPan, TA_MIN_SPAN,
+  TA_TREND_DAYS, TA_TEXT, TA_RANGES, TA_DEFAULT_RANGE, TA_SCORE_W, TA_CONFIRM, TA_DEFAULT_PROFILE, TA_PROFILE_TEXT,
+  taNowLines, taMoodTag, taMoodZone, TA_MOOD_LOW, TA_MOOD_HIGH,
 } from '../src/lib/ta.mjs';
 import { TREND_MA_DAYS } from '../src/lib/overlays.mjs';
 
@@ -257,9 +259,11 @@ test('그림 — 보이는 구간의 봉만, 최근 기법 조건 하나만 표�
   assert.equal(taIndexAt(layout, taXOf(layout, 120)), 120);
   assert.equal(taIndexAt(layout, -50), 50);
   assert.equal(taIndexAt(layout, 9999), 199);
-  // 거래량이 없으면 OBV 칸에 까닭을 적는다
+  // 거래량이 없으면 OBV 는 없음 — 까닭은 OBV 칸(지금 상태)에
   const noVol = taModel({ tf: '1d', bars: bars.map((b) => ({ ...b, v: 0 })) });
-  assert.match(taChartHtml(noVol, { from: 0, to: 199, width: 360 }).html, /제공처가 거래량을 주지 않습니다/);
+  // 2026-11-28 OBV 칸을 신호 줄로 바꾼 뒤로는 줄 제목에 '—', 까닭은 '지금 상태' OBV 칸에 적는다
+  assert.match(taChartHtml(noVol, { from: 0, to: 199, width: 360 }).html, /class="ta-ptitle">신호 · 쫄탐 — · RSI [\d.—]+ · OBV —</);
+  assert.match(taBoard(noVol).tiles.find((t) => t.key === 'obv').cap, /제공처가 거래량을 주지 않습니다/);
 });
 
 test('미리보기에 끼워 넣을 수 있게 — 두 파일 모두 import 가 없다', async () => {
@@ -310,21 +314,21 @@ test('기법 — 다이버전스는 피벗 봉에, 확인은 5봉 뒤. 확인 �
   r[20] = 35;
   const m = fakeModel(r, { div: [{ i: 20, from: 8, kind: 'bull', seenAt: 25 }] });
   assert.deepEqual(techEvents(m).map((e) => [e.i, e.kind, e.side, e.seenAt]), [[20, 'div', 'up', 25]]);
-  assert.equal(techNow(m, 24).head.side, null, '확인 전');
-  const t = techNow(m, 26);
+  assert.equal(techNow(m, 24, 'aggressive').head.side, null, '확인 전');
+  const t = techNow(m, 26, 'aggressive');
   assert.equal(t.head.side, 'up');
   assert.equal(t.head.text, '상승 쪽 조건 충족 ▲');
-  assert.match(t.sub, /^상승 다이버전스 · 6봉 전$/);
+  assert.equal(t.sub, '공격적 · 상승 다이버전스 · 1봉 전 · 시장 쫄탐 없음', '공격적은 확인된 봉(seenAt)에 바로 표시');
   assert.equal(t.rows[0].dir, 'up');
 });
 
-test('기법 — 같은 쪽 조건이 겹치면 함께 적고, 20 이하까지 갔으면 강함', () => {
+test('기법 — 결론 줄은 가장 최근 표시의 조건만(다른 봉의 조건을 합치지 않음), 그 조건이 20 이하까지 갔으면 강함', () => {
   const r = new Array(40).fill(50);
   r[10] = 28; r[11] = 18; r[12] = 40;
   const m = fakeModel(r, { div: [{ i: 11, from: 3, kind: 'bull', seenAt: 16 }] });
-  const t = techNow(m, 20);
-  assert.equal(t.head.strong, true);
-  assert.equal(t.sub, 'RSI 30 이하 + 상승 다이버전스 · 9봉 전 · RSI 가 20 이하까지 가 강함');
+  const t = techNow(m, 20, 'aggressive');
+  assert.equal(t.head.strong, true, '다이버전스 피벗 봉의 RSI 18');
+  assert.equal(t.sub, '공격적 · 상승 다이버전스 · 4봉 전 · RSI 가 20 이하까지 가 강함 · 시장 쫄탐 없음', 'RSI 30 이하는 10봉의 다른 표시 — 합치지 않음');
 });
 
 test('기법 — 슈퍼트렌드는 조건 뒤 같은 방향 전환만 본다(후순위)', () => {
@@ -333,18 +337,19 @@ test('기법 — 슈퍼트렌드는 조건 뒤 같은 방향 전환만 본다(�
   const dir = new Array(40).fill('down');
   for (let k = 14; k < 40; k += 1) dir[k] = 'up';
   const m = fakeModel(r, { st: { dir, flips: [{ i: 5, dir: 'down' }, { i: 14, dir: 'up' }], line: [] } });
-  const st = techNow(m, 20).rows[2];
-  assert.equal(st.value, '조건 뒤 상승 전환 ▲');
+  const st = techNow(m, 20, 'aggressive').rows[2];
+  assert.equal(st.value, '조건 뒤 상승 확인 ▲');
   assert.equal(st.note, '조건에서 4봉 뒤 · 6봉 전');
-  const before = techNow(m, 12).rows[2];
+  const before = techNow(m, 12, 'aggressive').rows[2];
   assert.equal(before.value, '조건 뒤 아직 상승 전환 없음');
 });
 
 test('기법 — 최근 30봉 안에 아무 조건도 없으면 그렇다고 적는다', () => {
-  const t = techNow(fakeModel(new Array(60).fill(55)));
+  const t = techNow(fakeModel(new Array(60).fill(55)), undefined, 'aggressive');
   assert.equal(t.head.side, null);
   assert.equal(t.head.text, '기법 조건 없음');
-  assert.match(t.sub, /최근 30봉 안에 RSI 30 이하 · 80 이상 · 다이버전스가 없습니다/);
+  assert.equal(t.sub, '공격적 · 최근 30봉 안에 종목 쫄탐 20 이하 · 80 이상, RSI 30 이하 · 80 이상, 다이버전스가 없습니다');
+  assert.match(techNow(fakeModel(new Array(60).fill(55))).sub, /^방어적 · /, '기본은 방어적');
 });
 
 test('종목 찾기 — 코드 · 이름 앞부분 · 초성 · 이름 가운데', () => {
@@ -365,7 +370,7 @@ test('종목 찾기 — 코드 · 이름 앞부분 · 초성 · 이름 가운데
   assert.deepEqual(taSearch('없는것', list), []);
 });
 
-test('한눈에 — 결론 한 줄 + 큰 숫자 칸 다섯(RSI · 다이버전스 한 칸), 방향은 ▲ ▼ 와 말로', async () => {
+test('한눈에 — 결론 한 줄 + 큰 숫자 칸 여섯(종목 쫄탐 · RSI · 다이버전스 한 칸), 방향은 ▲ ▼ 와 말로', async () => {
   const { taBoardHtml } = await import('../src/lib/taChart.mjs');
   const bars = Array.from({ length: 300 }, (_, i) => {
     const c = 100 + i * 0.3 + Math.sin(i / 6) * 6;
@@ -373,9 +378,12 @@ test('한눈에 — 결론 한 줄 + 큰 숫자 칸 다섯(RSI · 다이버전�
   });
   const m = taModel({ tf: '4h', bars });
   const b = taBoard(m);
-  assert.deepEqual(b.tiles.map((t) => t.key), ['rsi', 'st', 'ma', 'trend', 'obv'], 'RSI 와 다이버전스는 한 칸');
+  assert.deepEqual(b.tiles.map((t) => t.key), ['score', 'rsi', 'st', 'ma', 'trend', 'obv'], 'RSI 와 다이버전스는 한 칸');
   assert.deepEqual(b.mark, techNow(m).last ? { i: techNow(m).last.i, side: techNow(m).last.side } : null, '차트 표시는 결론에 쓴 조건과 같은 봉');
-  const rsi = b.tiles[0];
+  // 4시간봉에 일봉을 안 주면 1년선이 없어 종목 쫄탐은 '없음' 과 까닭 — 0 으로 채우지 않는다
+  assert.equal(b.tiles[0].big, '없음');
+  assert.equal(b.tiles[0].cap, '1년선을 낼 4시간봉이 모자랍니다');
+  const rsi = b.tiles[1];
   assert.equal(rsi.big, m.rsi[m.n - 1].toFixed(1), 'RSI 는 숫자를 크게');
   assert.deepEqual(rsi.bands, [20, 30, 80, 90]);
   assert.match(rsi.sub.big, /^(▲ 상승 다이버전스|▼ 하락 다이버전스|다이버전스 없음)$/, '같은 칸 둘째 값이 다이버전스');
@@ -383,13 +391,13 @@ test('한눈에 — 결론 한 줄 + 큰 숫자 칸 다섯(RSI · 다이버전�
     if (t.dir) assert.match(t.big + t.cap, t.dir === 'up' ? /▲|＋/ : /▼|－/, `${t.key}: ${t.big} ${t.cap}`);
     assert.ok(t.big.length <= 8, `큰 값은 짧게 — ${t.key}: ${t.big}`);
   }
-  assert.match(b.tiles[3].big, /^[+−]?\d+\.\d%$/);
+  assert.match(b.tiles[4].big, /^[+−]?\d+\.\d%$/);
   const html = taBoardHtml(b);
   assert.match(html, /^<div class="ta-board"><div class="ta-verdict" data-side="(up|down|none)">/);
-  assert.equal((html.match(/class="ta-tile"/g) ?? []).length, 5);
+  assert.equal((html.match(/class="ta-tile"/g) ?? []).length, 6);
   assert.match(html, /<div class="ta-tile" data-k="rsi"[^>]*>.*<b class="ta-sub"[^>]*>(▲ 상승|▼ 하락|다이버전스 없음)/);
   assert.match(html, /<div class="ta-rsibar" aria-hidden="true">(<i class="(sl|l|m|h|sh)" style="width:\d+%"><\/i>){5}<em style="left:[\d.]+%"><\/em><\/div>/);
-  assert.match(html, /aria-label="① RSI 14 · 다이버전스: [\d.]+, [^"]*\. (▲ 상승|▼ 하락|다이버전스 없음)/);
+  assert.match(html, /aria-label="② RSI 14 · 다이버전스: [\d.]+, [^"]*\. (▲ 상승|▼ 하락|다이버전스 없음)/);
 });
 
 test('한눈에 — 값이 모자라면 "없음" 과 까닭, 지어내지 않는다', () => {
@@ -405,8 +413,8 @@ test('한눈에 — 값이 모자라면 "없음" 과 까닭, 지어내지 않는
   assert.match(by.obv.cap, /거래량/);
 });
 
-test('누른 봉의 숫자 — 세로선 · 종가와 RSI 꼬리표 · 숫자 상자(손가락 반대쪽), 없는 값은 "없음"', async () => {
-  const { taChartHtml, taCrossSvg } = await import('../src/lib/taChart.mjs');
+test('누른 봉 — 세로 · 가로 점선(GPT 시안), 숫자는 위 줄에 시가 · 고가 · 저가 · 종가 · 종목 쫄탐 · RSI · OBV, 없는 값은 "없음"', async () => {
+  const { taChartHtml, taCrossSvg, taQuoteHtml, taNowHtml } = await import('../src/lib/taChart.mjs');
   const bars = Array.from({ length: 300 }, (_, i) => {
     const c = 100 + i * 0.3 + Math.sin(i / 6) * 6;
     return { t: Date.UTC(2026, 0, 1) + i * 864e5, o: c - 0.5, h: c + 1, l: c - 1, c, v: 1000 };
@@ -415,20 +423,247 @@ test('누른 봉의 숫자 — 세로선 · 종가와 RSI 꼬리표 · 숫자 �
   const { html, layout } = taChartHtml(m, { from: 170, to: 299, width: 360 });
   assert.match(html, /<g class="ta-crossg"><\/g>/, '처음에는 비어 있다');
   assert.ok(!/class="ta-cross"/.test(html));
+  const cross = taCrossSvg(m, layout, 290);
+  assert.equal((cross.match(/class="ta-cross"/g) ?? []).length, 1, '세로 점선 하나');
+  assert.equal((cross.match(/class="ta-horizontal"/g) ?? []).length, 1, '가로 점선 하나(종가 높이)');
+  assert.ok(!/ta-tip|ta-cross-tag/.test(cross), '숫자 상자 · 꼬리표는 없다');
+  assert.equal(taCrossSvg(m, layout, 100), '', '보이는 구간 밖은 그리지 않음');
   const price = (v) => v.toFixed(2);
-  const stamp = () => '1.1';
-  const right = taCrossSvg(m, layout, 290, { price, stamp });
-  assert.equal((right.match(/class="ta-cross"/g) ?? []).length, 1);
-  assert.equal((right.match(/class="ta-cross-tag"/g) ?? []).length, 2, '종가 · RSI 꼬리표');
-  assert.match(right, new RegExp(`>${m.c[290].toFixed(2)}</text>`));
-  assert.match(right, new RegExp(`>${m.rsi[290].toFixed(1)}</text>`));
-  for (const k of ['종가', '시가', '고 · 저', 'RSI', '슈퍼트렌드', '20선', '60선', '1년선']) assert.match(right, new RegExp(`class="ta-tip-l">${k}<`));
-  const boxX = (svg) => Number(svg.match(/<rect x="([\d.]+)" y="[\d.]+" width="[\d.]+" height="[\d.]+" rx="8" class="ta-tip"/)[1]);
-  assert.ok(boxX(right) < layout.W / 2, '오른쪽을 누르면 상자는 왼쪽');
-  assert.ok(boxX(taCrossSvg(m, layout, 175, { price, stamp })) > layout.L + 20, '왼쪽을 누르면 상자는 오른쪽');
-  assert.equal(taCrossSvg(m, layout, 100, { price, stamp }), '', '보이는 구간 밖은 그리지 않음');
-  // 1년선이 아직 없는 봉은 0 이 아니라 '없음'
-  const short = taModel({ tf: '1d', bars: bars.slice(0, 80) });
-  const s2 = taChartHtml(short, { from: 0, to: 79, width: 360 });
-  assert.match(taCrossSvg(short, s2.layout, 70, { price, stamp }), /class="ta-tip-l">1년선<\/text><text [^>]*class="ta-tip-v">없음</);
+  const q = taQuoteHtml(m, 290, price, () => '1.1');
+  for (const k of ['시가', '고가', '저가', '종가']) assert.match(q, new RegExp(`<dt>${k}</dt>`));
+  assert.match(q, new RegExp(`<dt>종가</dt><dd>${m.c[290].toFixed(2)}</dd>`));
+  assert.match(q, /<time>1\.1 · 종목 쫄탐 없음 · RSI [\d.]+ · OBV [^<]+ · 시장 쫄탐 없음<\/time>/, '1년선 백분위가 아직 없으면 점수는 없음(0 이 아님), 시장 쫄탐도 없음');
+  // '지금' 두 줄 — 점수가 없으면 까닭을 적는다
+  const now = taNowLines(m, 'defensive');
+  assert.equal(now.score, null);
+  assert.match(taNowHtml(now), /^지금 <strong>종목 쫄탐 없음<\/strong> — 1년선을 낼 일봉이 모자랍니다<br><strong>/);
+});
+
+/* ------------------------------ 종목 쫄탐 · 방어적 / 공격적 (2026-11-28) ------------------------------ */
+
+const DAY = 86_400_000;
+
+test('시장 쫄탐을 봉에 붙임 — 미국 일봉은 같은 날, 그 밖에는 전날까지(미리 당겨 쓰지 않음)', () => {
+  const mood = { t: [Date.UTC(2026, 0, 5, 6), Date.UTC(2026, 0, 6, 6), Date.UTC(2026, 0, 7, 6)], v: [10, null, 30] };
+  const bars = [Date.UTC(2026, 0, 6, 14, 30), Date.UTC(2026, 0, 7, 14, 30), Date.UTC(2026, 0, 8, 14, 30)].map((t) => ({ t }));
+  const off = -5 * 3600;
+  assert.deepEqual(moodForBars(bars, mood, true, off), [null, 30, 30], '같은 날: 6일은 산출 불가(null) 그대로, 7일은 30');
+  assert.deepEqual(moodForBars(bars, mood, false, off), [10, null, 30], '전날까지: 6일 봉은 5일 값, 7일 봉은 6일(산출 불가)');
+  // 5일보다 오래 비면 쓰지 않는다
+  assert.deepEqual(moodForBars([{ t: Date.UTC(2026, 0, 20, 14) }], mood, false, off), [null]);
+  assert.deepEqual(moodForBars(bars, null), [null, null, null], '시장 쫄탐이 없으면 모두 없음');
+});
+
+test('백분위 — 창 안에서 가장 낮으면 0, 가장 높으면 100, 같은 값은 가운데, 표본이 모자라면 없음', () => {
+  assert.deepEqual(pctRank([1, 2, 3], 3, 2), [null, 100, 100]);
+  assert.deepEqual(pctRank([3, 2, 1], 3, 2), [null, 0, 0]);
+  assert.deepEqual(pctRank([5, 5, 5], 3, 2), [null, 50, 50]);
+  assert.deepEqual(pctRank([1, 2, 3, 0], 2, 2), [null, 100, 100, 0], '창 밖 값은 보지 않음');
+  assert.deepEqual(pctRank([1, null, 3], 3, 3), [null, null, null]);
+});
+
+test('종목 쫄탐 — 1년선 50 · OBV 50, 그 종목 차트만(시장 · RSI 는 넣지 않음), 둘 중 하나라도 없으면 내지 않음', () => {
+  assert.deepEqual(TA_SCORE_W, { gap: 50, obv: 50 });
+  const s = taScore({ gap: [100, null, 30, null, 0], obv: [0, 40, 50, null, 0] });
+  assert.ok(close(s.v[0], 50, 1e-9));
+  assert.equal(s.v[1], null, '하나뿐이면 비중 50% — 70% 문턱에 못 미쳐 내지 않음');
+  assert.ok(close(s.v[2], 40, 1e-9));
+  assert.equal(s.v[3], null);
+  assert.equal(s.v[4], 0, '0 은 값 — 없음이 아님');
+  assert.deepEqual(s.used, [2, 1, 2, 0, 2]);
+});
+
+test('종목 쫄탐은 RSI · 시장 쫄탐을 바꿔도 그대로 — 둘은 따로 보는 것', () => {
+  const bars = Array.from({ length: 400 }, (_, i) => {
+    const c = 100 + Math.sin(i / 9) * 14 + i * 0.05;
+    return { t: Date.UTC(2025, 0, 1, 14) + i * DAY, o: c - 0.4, h: c + 1.2, l: c - 1.2, c, v: 1000 + (i % 7) * 50 };
+  });
+  const moodAt = (x) => ({ t: bars.map((b) => b.t), v: bars.map(() => x) });
+  const m = taModel({ tf: '1d', bars, gmtoffset: -5 * 3600, market: 'us', mood: moodAt(40) });
+  assert.equal(m.score.parts.rsi, undefined);
+  assert.equal(m.score.parts.mood, undefined, '시장 쫄탐은 재료가 아님');
+  const again = taScore({ gap: m.score.parts.gap, obv: m.score.parts.obv });
+  assert.deepEqual(again.v, m.score.v);
+  for (const other of [moodAt(5), moodAt(95), null]) {
+    assert.deepEqual(taModel({ tf: '1d', bars, gmtoffset: -5 * 3600, market: 'us', mood: other }).score.v, m.score.v);
+  }
+  assert.ok(m.mood.every((x) => x === 40), '시장 쫄탐은 m.mood 에 따로');
+});
+
+test('시장 쫄탐 꼬리표 — ▲ 는 시장 20 이하면 "시장도 공포", 80 이상이면 "시장은 탐욕", ▼ 는 반대, 값이 없으면 없음', () => {
+  assert.equal(TA_MOOD_LOW, 20);
+  assert.equal(TA_MOOD_HIGH, 80);
+  assert.deepEqual(taMoodTag('up', 15), { key: 'with', text: '시장도 공포' });
+  assert.deepEqual(taMoodTag('up', 20), { key: 'with', text: '시장도 공포' });
+  assert.deepEqual(taMoodTag('up', 85), { key: 'against', text: '시장은 탐욕' });
+  assert.deepEqual(taMoodTag('down', 80), { key: 'with', text: '시장도 탐욕' });
+  assert.deepEqual(taMoodTag('down', 10), { key: 'against', text: '시장은 공포' });
+  assert.equal(taMoodTag('up', 50).key, 'mid');
+  assert.equal(taMoodTag('down', 21).key, 'mid');
+  assert.equal(taMoodTag('up', null).key, 'none');
+  assert.equal(taMoodTag('up', undefined).key, 'none');
+  assert.equal(taMoodTag('up', 0).key, 'with', '0 은 값 — 없음이 아님');
+  assert.deepEqual([5, 50, 95, null].map(taMoodZone), ['공포', '중간', '탐욕', null]);
+});
+
+test('시장 쫄탐은 조건을 만들지도 지우지도 않음 — ▲ ▼ 자리는 그대로, 꼬리표만 바뀜', () => {
+  const bars = Array.from({ length: 420 }, (_, i) => {
+    const c = 100 + Math.sin(i / 9) * 14 + i * 0.05;
+    return { t: Date.UTC(2025, 0, 1, 14) + i * DAY, o: c - 0.4, h: c + 1.2, l: c - 1.2, c, v: 1000 + (i % 7) * 50 };
+  });
+  const moodAt = (x) => ({ t: bars.map((b) => b.t), v: bars.map(() => x) });
+  const opt = { tf: '1d', bars, gmtoffset: -5 * 3600, market: 'us' };
+  const fear = taModel({ ...opt, mood: moodAt(10) });
+  const greed = taModel({ ...opt, mood: moodAt(90) });
+  const none = taModel({ ...opt, mood: null });
+  for (const p of ['aggressive', 'defensive']) {
+    const [a, b, c] = [fear, greed, none].map((m) => taSignals(m, p).list);
+    const at = (l) => l.map((e) => `${e.i}:${e.side}`);
+    assert.ok(a.length > 0, `${p} 표시가 있음`);
+    assert.deepEqual(at(a), at(b), `${p}: 시장이 공포든 탐욕이든 같은 봉`);
+    assert.deepEqual(at(a), at(c), `${p}: 시장 쫄탐이 없어도 같은 봉`);
+    assert.ok(a.every((e) => e.tag === (e.side === 'up' ? 'with' : 'against') && e.mood === 10));
+    assert.ok(b.every((e) => e.tag === (e.side === 'up' ? 'against' : 'with') && e.mood === 90));
+    assert.ok(c.every((e) => e.tag === 'none' && e.mood === null));
+  }
+  const now = techNow(fear, fear.n - 1, 'aggressive');
+  if (now.last) {
+    const want = now.last.side === 'up' ? '시장도 공포' : '시장은 공포';
+    assert.ok(now.head.text.endsWith(` · ${want}`), now.head.text);
+    assert.ok(now.sub.endsWith(' · 시장 쫄탐 10 · 공포'), now.sub);
+  }
+});
+
+test('OBV 는 그 봉까지의 거래량만 — 뒤에 거래량이 빠진 봉이 붙어도 앞 점수는 그대로 (Codex 리뷰)', () => {
+  const bars = Array.from({ length: 400 }, (_, i) => {
+    const c = 100 + Math.sin(i / 9) * 14 + i * 0.05;
+    return { t: Date.UTC(2025, 0, 1, 14) + i * DAY, o: c - 0.4, h: c + 1.2, l: c - 1.2, c, v: 1000 + (i % 7) * 50 };
+  });
+  const moodOf = (bs) => ({ t: bs.map((b) => b.t), v: bs.map(() => 20) });
+  const a = taModel({ tf: '1d', bars, gmtoffset: -5 * 3600, market: 'us', mood: moodOf(bars) });
+  const more = [...bars, { t: bars.at(-1).t + DAY, o: 120, h: 121, l: 119, c: 120, v: null }];
+  const b = taModel({ tf: '1d', bars: more, gmtoffset: -5 * 3600, market: 'us', mood: moodOf(more) });
+  assert.equal(b.obv.ok, false, '차트의 OBV 는 빠진 봉이 있으면 그리지 않는다(그대로)');
+  assert.deepEqual(b.score.v.slice(0, 400), a.score.v, '점수는 앞 400봉이 하나도 안 바뀜');
+  assert.equal(b.score.parts.obv[400], null, '빠진 봉부터 OBV 재료는 없음');
+  const o = obvCausal([1, 2, 3, 2, 3], [10, 10, null, 10, 10]);
+  assert.deepEqual(o.slice(2), [null, null, null]);
+});
+
+test('확대 · 이동 — 보이는 구간은 데이터 안에서만, 확대해도 20봉 아래로는 안 감', () => {
+  const n = 300;
+  const w = taWindow(n, 130, 0);
+  assert.deepEqual(w, { from: 170, to: 299, span: 130, offset: 0, maxOffset: 170 });
+  assert.deepEqual(taPan(n, w, 50), { from: 120, to: 249, span: 130, offset: 50, maxOffset: 170 });
+  assert.equal(taPan(n, w, 10_000).from, 0, '왼쪽 끝에서 멈춤');
+  assert.equal(taPan(n, w, -10).offset, 0, '오른쪽 끝(최근 봉)에서 멈춤');
+  const zin = taZoom(n, w, 0.5, 1);
+  assert.deepEqual([zin.span, zin.to], [65, 299], '오른쪽 끝을 붙잡고 확대');
+  const mid = taZoom(n, taPan(n, w, 50), 0.5, 0.5);
+  assert.ok(Math.abs((mid.from + mid.to) / 2 - (120 + 249) / 2) <= 1, '가운데를 붙잡으면 가운데가 그 자리에');
+  assert.equal(taZoom(n, w, 0.01).span, TA_MIN_SPAN);
+  assert.equal(taZoom(n, w, 100).span, n, '축소는 데이터 전체까지');
+  assert.deepEqual(taWindow(10, 130, 5), { from: 0, to: 9, span: 10, offset: 0, maxOffset: 0 }, '봉이 적으면 있는 만큼');
+});
+
+/** 종목 쫄탐 · RSI · 슈퍼트렌드를 직접 넣은 가짜 모델 */
+function scoreModel({ score, rsi: r, st }) {
+  const n = score.length;
+  return {
+    tf: '4h', n, rsi: r, div: [], score: { v: score },
+    st: { dir: st ?? new Array(n).fill('down'), flips: [], line: new Array(n).fill(null) },
+  };
+}
+
+test('공격적 — 종목 쫄탐 20 이하 또는 RSI 30 이하가 시작된 봉에 바로', () => {
+  const score = [50, 18, 18, 50, 50, 50, 85, 50];
+  const r = [50, 50, 50, 50, 28, 50, 50, 50];
+  const sig = taSignals(scoreModel({ score, rsi: r }), 'aggressive');
+  assert.deepEqual(sig.list.map((e) => [e.i, e.side, e.why.join('+')]), [[1, 'up', 'score'], [4, 'up', 'rsi'], [6, 'down', 'score']]);
+  assert.equal(sig.pending, null);
+});
+
+test('방어적 — 둘 다 닿은 뒤 슈퍼트렌드가 같은 쪽인 첫 봉에, 창 안에 없으면 표시하지 않음', () => {
+  const n = 60;
+  const score = new Array(n).fill(50);
+  const r = new Array(n).fill(50);
+  score[5] = 15; r[5] = 25; // 둘 다
+  score[30] = 15; // 하나만 — 방어적에서는 조건이 아님
+  const st = new Array(n).fill('down');
+  for (let k = 9; k < n; k += 1) st[k] = 'up';
+  const m = scoreModel({ score, rsi: r, st });
+  const def = taSignals(m, 'defensive');
+  assert.deepEqual(def.list.map((e) => [e.i, e.setup, e.side]), [[9, 5, 'up']], '조건은 5봉, 표시는 슈퍼트렌드가 상승인 9봉');
+  assert.equal(taSignals(m, 'aggressive').list.length, 2, '공격적은 하나만 닿아도');
+  // 슈퍼트렌드가 창(TA_CONFIRM 봉) 안에 같은 쪽이 안 되면 표시하지 않는다
+  const never = taSignals(scoreModel({ score, rsi: r }), 'defensive');
+  assert.deepEqual(never.list, []);
+  assert.equal(never.pending, null, '창이 이미 지났으면 기다리지도 않는다');
+});
+
+test('방어적 — 마지막 봉 가까이 생긴 조건은 "추세 확인 전" 으로 적고 차트에 붙이지 않음', () => {
+  const n = 40;
+  const score = new Array(n).fill(50);
+  const r = new Array(n).fill(50);
+  score[n - 3] = 12; r[n - 3] = 22;
+  const m = scoreModel({ score, rsi: r });
+  const sig = taSignals(m, 'defensive');
+  assert.deepEqual(sig.list, []);
+  assert.deepEqual(sig.pending, { setup: n - 3, side: 'up', why: ['score', 'rsi'] });
+  const t = techNow(m, n - 1, 'defensive');
+  assert.equal(t.head.side, null);
+  assert.equal(t.head.text, '상승 쪽 조건 · 추세 확인 전');
+  assert.equal(t.sub, '방어적 · 종목 쫄탐 20 이하 + RSI 30 이하 2봉 전 · 슈퍼트렌드가 상승이 되면 표시합니다');
+  assert.ok(TA_CONFIRM >= 10);
+});
+
+test('실제 모델 — 종목 쫄탐 칸 · 재료 줄이 채워지고, 방어적 표시는 공격적보다 적다, 시장 꼬리표는 진하기와 글로', async () => {
+  const { taChartHtml, taBoardHtml } = await import('../src/lib/taChart.mjs');
+  const n = 420;
+  const bars = Array.from({ length: n }, (_, i) => {
+    const c = 100 + Math.sin(i / 9) * 14 + i * 0.05;
+    return { t: Date.UTC(2025, 0, 1, 14) + i * DAY, o: c - 0.4, h: c + 1.2, l: c - 1.2, c, v: 1000 + (i % 7) * 50 };
+  });
+  const mood = { t: bars.map((b) => b.t - 8 * 3600_000), v: bars.map((_, i) => 50 + Math.sin(i / 20) * 45) };
+  const m = taModel({ tf: '1d', bars, gmtoffset: -5 * 3600, market: 'us', mood });
+  const last = m.n - 1;
+  assert.ok(Number.isFinite(m.score.v[last]));
+  assert.ok(m.score.v.every((x) => x === null || (x >= 0 && x <= 100)), '0~100 안');
+  const agg = taSignals(m, 'aggressive').list.length;
+  const def = taSignals(m, 'defensive').list.length;
+  assert.ok(agg > 0 && def <= agg, `공격적 ${agg} · 방어적 ${def}`);
+  const b = taBoard(m, undefined, 'aggressive');
+  assert.equal(b.tiles[0].big, String(Math.round(m.score.v[last])));
+  assert.match(b.tiles[0].note, /^1년선 \d+ · OBV \d+ · 시장 쫄탐 \d+ \((공포|탐욕|중간)\)$/);
+  assert.equal(b.profile, 'aggressive');
+  assert.match(taBoardHtml(b), /<span class="ta-parts">1년선 \d+/);
+  // 차트 — 표시 봉마다 ▲ ▼ (점이 아니라 삼각형), 개수 줄, 종목 쫄탐 칸
+  const out = taChartHtml(m, { from: n - 200, to: last, width: 360, signals: b.signals, mark: b.mark, profileText: TA_PROFILE_TEXT.aggressive });
+  const inView = b.signals.filter((e) => e.i >= n - 200).length;
+  assert.equal((out.html.match(/class="ta-sig( ta-sig-strong)?( ta-sig-(with|against))?"/g) ?? []).length, inView);
+  assert.equal(out.counts.up + out.counts.down, inView);
+  const tagged = (k) => b.signals.filter((e) => e.i >= n - 200 && e.tag === k).length;
+  assert.equal((out.html.match(/ ta-sig-with"/g) ?? []).length, tagged('with'), '시장도 같은 쪽 = 진하게');
+  assert.equal((out.html.match(/ ta-sig-against"/g) ?? []).length, tagged('against'), '시장은 반대 쪽 = 옅게');
+  assert.ok(tagged('with') + tagged('against') > 0, '이 시장 흐름(5~95)에서는 꼬리표가 붙는 봉이 있음');
+  assert.ok(!/<circle /.test(out.html), '점(●) 없음');
+  assert.match(out.html, new RegExp(`<p class="ta-count">보이는 구간 · 공격적 · 상승 쪽 조건 ${out.counts.up}번 · 하락 쪽 조건 ${out.counts.down}번 — 시장도 같은 쪽 ${tagged('with')}번\\(진하게\\) · 반대 쪽 ${tagged('against')}번\\(옅게\\)</p>`));
+  assert.match(out.html, /class="ta-ptitle">신호 · 쫄탐 \d+ · RSI [\d.]+ · OBV [＋－0—]</, '신호 줄 제목에 숫자');
+  assert.ok(!/RSI 14 ·|OBV 오실레이터/.test(out.html), 'RSI · OBV 칸은 없음');
+  assert.match(out.html, /<rect [^>]*class="ta-strip"\/>/);
+  // 신호 줄의 방향은 색만이 아니라 자리로도 — 상승 쪽 아래 칸, 하락 쪽 위 칸 (AGENTS.md 4절, Codex 리뷰 #28)
+  const { SG } = out.layout;
+  const runs = [...out.html.matchAll(/y="([\d.]+)" width="[\d.]+" height="([\d.]+)" class="ta-strip-on(?: both)?" data-side="(up|down)"/g)];
+  assert.ok(runs.length > 0, '칠한 구간이 있음');
+  for (const [, y, h, side] of runs) {
+    assert.equal(Number(h), SG.h / 2);
+    assert.equal(Number(y), side === 'up' ? SG.top + SG.h / 2 : SG.top, `${side} 구간 자리`);
+  }
+  assert.match(out.html, /신호 줄 — 아래 칸 ▲ 상승 쪽.*위 칸 ▼ 하락 쪽/);
+  assert.equal(TA_DEFAULT_PROFILE, 'defensive');
+});
+
+test('종목 쫄탐 · 성향 문구에 매수 · 매도 말이 없음', () => {
+  const said = JSON.stringify([TA_TEXT.techSteps, TA_TEXT.methods, TA_TEXT.profileHint, TA_TEXT.markNote, TA_TEXT.lede, TA_PROFILE_TEXT]);
+  assert.ok(!/매수|매도|사세요|파세요|진입|청산|목표가|손절|익절/.test(said));
 });

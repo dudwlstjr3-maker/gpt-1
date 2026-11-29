@@ -74,6 +74,9 @@
   지연 시간을 적는다. 화면은 그것을 `15분 지연` 배지로 띄운다. 지연 데이터를 "실시간" 이라 적지 않는다.
 - Yahoo 시세는 문서로 공개된 API 가 아니다. **개인적 · 비상업적 범위**에서만 쓰고 값을 재배포하지
   않는다 (`.env.example` 의 Yahoo 주석). 상업적으로 쓸 일이 생기면 정식 계약이 있는 곳으로 옮긴다.
+  물을 때는 누가 묻는지 밝히는 `user-agent` 를 붙인다(머리가 없으면 429). **브라우저인 척하지 않는다.**
+- 종목 목록(`src/data/listings/`)은 이름 · 코드만 담은 사실 목록이다 — 시세를 담지 않는다. 출처 · 받은 날은 그 폴더 README.
+  막아 둔 곳(예: KRX KIND 의 403)은 우회하지 않고 정식 경로(공개 API · 사용자가 받은 파일)를 기다린다.
 - 뉴스 본문 재배포가 금지되면 헤드라인 · 링크만 쓰고, 한국어 요약은 `summaryOrigin: 'derived'` 로 표시한다.
 - 바깥 호출은 **반드시 `fetchJson()` / `fetchText()`** (`src/server/http.ts`)를 거친다 —
   제한 시간 · 제한적 재시도 · 호스트별 요청 제한이 거기 있다.
@@ -110,7 +113,7 @@
 
 ```bash
 npm run typecheck     # 타입
-npm test              # 단위 검사 237건, 서버 필요 없음
+npm test              # 단위 검사 250건, 서버 필요 없음
 npm run dev           # (다른 창에서 띄워 둔다 — :3000)
 npm run verify        # 검증기, 위 서버를 상대로 돈다
 npm run build         # 마지막
@@ -126,12 +129,12 @@ npm run build         # 마지막
 `npm test` 는 그 단계만 서버 없이 떼어 돌리는 입구다.
 `npm test` 는 `scripts/run-tests.mjs` 가 `scripts/` 의 `*.test.mjs` 를 찾아 `node --test` 에 넘긴다
 (Windows 와 Node 20 에서도 같은 명령으로 돌게 하려는 것이다 — 그 파일 머리말).
-단위 검사는 237건이고, 검증기는 그걸 파일 단위로 묶어 20건으로 센다.
+단위 검사는 250건이고, 검증기는 그걸 파일 단위로 묶어 20건으로 센다.
 
-세어 본 값 (2026-11-27, DEMO 모드):
+세어 본 값 (2026-11-29, DEMO 모드):
 
-- `npm test` — 237건 통과, 0건 실패
-- `npm run verify` — 1,366건 통과, 0건 실패
+- `npm test` — 250건 통과, 0건 실패
+- `npm run verify` — 1,419건 통과, 0건 실패
 
 숫자가 바뀌면 여기와 `README.md` 를 같이 고친다. `docs/CHANGELOG.md` 는 지난 기록이라 고치지 않고 새 항목에 새 숫자를 적는다.
 **직접 돌려 센 값만 적는다.** 서버를 띄울 수 없어 검증기를 돌리지 못했으면
@@ -278,8 +281,8 @@ public/         아이콘·글꼴 등 정적 파일
 | `npm run build` | 아이콘 생성 후 `next build` | 아니오 |
 | `npm start` | 빌드 결과 실행 (:3000) | — |
 | `npm run typecheck` | `tsc --noEmit` | 아니오 |
-| `npm test` | `scripts/*.test.mjs` 를 `node --test` 로 — 237건 | 아니오 |
-| `npm run verify` | 검증기 1,366건 (단위 검사를 `[0]` 단계로 포함) | **예 (:3000)** |
+| `npm test` | `scripts/*.test.mjs` 를 `node --test` 로 — 250건 | 아니오 |
+| `npm run verify` | 검증기 1,419건 (단위 검사를 `[0]` 단계로 포함) | **예 (:3000)** |
 | `npm run preview` | 그날 스냅샷을 박은 자립형 HTML | **예 (:3000)** |
 | `npm run icons` | PWA 아이콘 PNG 생성 (`public/icons`) | 아니오 |
 | `npm run check:parse` | 로컬 대역 서버로 LIVE 파싱 점검 — 키·네트워크 없이 | 아니오 |

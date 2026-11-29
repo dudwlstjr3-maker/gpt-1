@@ -73,7 +73,7 @@ import type {
 } from '@/types';
 import type { AdapterContext, BenchmarkSeries, MarketAdapter } from '../types';
 import { taAsset } from '@/lib/taAssets';
-import { taParseCode, toFourHour } from '@/lib/ta.mjs';
+import { taParseCode, toFourHour, TA_KEEP, TA_KEEP_DAILY_FOR_4H } from '@/lib/ta.mjs';
 
 /**
  * 선물 판의 항목을 FRED 계열에 잇는다.
@@ -926,10 +926,21 @@ export class LiveAdapter implements MarketAdapter {
     for (const sym of candidates) {
       try {
         got = await fetchBars(cfg, sym, interval);
+        // 1시간봉 2년을 못 주면(730일 끝자락 · 거래소 사정) 1년으로 한 번 더 묻는다 — 없던 봉을 지어내지 않는다
+        if ((!got || !got.bars.length) && interval === '1h') got = await fetchBars(cfg, sym, interval, '1y');
         if (got && got.bars.length) break;
         got = null;
       } catch (e) {
         lastError = e;
+        if (interval === '1h') {
+          try {
+            got = await fetchBars(cfg, sym, interval, '1y');
+            if (got && got.bars.length) break;
+            got = null;
+          } catch (e2) {
+            lastError = e2;
+          }
+        }
       }
     }
     if (!got) {
@@ -937,13 +948,14 @@ export class LiveAdapter implements MarketAdapter {
       throw new SeriesUnavailableError('그 코드로 시세를 찾지 못했습니다. 상장 폐지됐거나 코드가 다를 수 있습니다.');
     }
 
-    const keep = 800;
+    // 일봉 10년 · 4시간봉 2년 (2026-11-28). 4시간봉의 1년선에는 그 앞 1년이 더 있어야 해 일봉 3년치를 함께 보낸다
+    const keep = TA_KEEP[req.tf];
     let bars = got.bars;
     let daily: { t: number; c: number }[] | null = null;
     if (req.tf === '4h') {
       bars = toFourHour(got.bars, got.gmtoffset);
-      const d = await fetchBars(cfg, got.symbol, '1d');
-      daily = d ? d.bars.slice(-keep).map((b) => ({ t: b.t, c: b.c })) : null;
+      const d = await fetchBars(cfg, got.symbol, '1d', '5y');
+      daily = d ? d.bars.slice(-TA_KEEP_DAILY_FOR_4H).map((b) => ({ t: b.t, c: b.c })) : null;
     }
     const currency = got.currency === 'USD' || got.currency === 'KRW' ? got.currency : null;
     return {

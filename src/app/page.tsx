@@ -1,18 +1,13 @@
 'use client';
 
+/**
+ * 홈 — '시장 지수' 판 (2026-11-28, GPT 시안 #24 을 실제 앱으로).
+ * 예전 홈(쫄탐 계기판 · 오늘 한 줄 · 광장 입구 · 시세와 시장 흐름 · 일정과 뉴스)과 '지수' 탭을 이 한 화면으로 합쳤다.
+ * 심리 상세는 '지수 분석 보기' 로 이 자리에서 펼친다(옛 주소 /fng/us 도 그대로 열린다).
+ */
+
 import { useData } from '@/components/providers/DataProvider';
-import type { CSSProperties } from 'react';
-import { snapshotMood } from '@/lib/homeMood.mjs';
-import { scoreColor } from '@/lib/scale';
-import { FngSection } from '@/components/market/FngSection';
-import { RegimeBoardCard } from '@/components/market/RegimeBoard';
-import { HomePrices } from '@/components/market/HomePrices';
-import { HeatBoard } from '@/components/market/HeatBoard';
-import { TodayLine } from '@/components/market/TodayLine';
-import { HomePlazaCard } from '@/components/plaza/HomePlazaCard';
-import { SummaryCard } from '@/components/market/SummaryCard';
-import { RiskAlertLine } from '@/components/market/RiskAlertLine';
-import { HomeLower } from '@/components/market/HomeLower';
+import { MarketDesk } from '@/components/market/MarketDesk';
 import { ErrorState } from '@/components/ui/States';
 
 export default function HomePage() {
@@ -41,31 +36,5 @@ export default function HomePage() {
     );
   }
 
-  const mood = snapshotMood(snapshot);
-  const style = mood ? {
-    '--mood-ink': scoreColor(mood.score),
-    '--mood-position': `${mood.score}%`,
-  } as CSSProperties : undefined;
-
-  return (
-    <div className="mood-home pt-2" style={style}>
-      <h1 className="sr-only">쫄탐일보 홈 — 미국·한국 투자심리 요약</h1>
-      <FngSection />
-      <RiskAlertLine />
-      <TodayLine />
-      {/* 쫄탐광장 들어가는 문 (2026-11-26) — 다음 거래일 맞히기 */}
-      <HomePlazaCard />
-      <details className="home-fold">
-        <summary>시세와 시장 흐름</summary>
-        <RegimeBoardCard />
-        <HomePrices />
-        <HeatBoard />
-        <SummaryCard />
-      </details>
-      <details className="home-fold">
-        <summary>일정과 뉴스</summary>
-        <HomeLower />
-      </details>
-    </div>
-  );
+  return <MarketDesk />;
 }
